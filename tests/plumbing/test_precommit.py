@@ -314,21 +314,35 @@ def test_cron_paths():
 
 
 def test_b3_chain_tools_equivalence():
-    """B3: brahmand/tools/chain_tools._weekly_expiry() == oracle.resolve_weekly_expiry('NIFTY')"""
+    """B3: brahmand/tools/chain_tools._weekly_expiry() == oracle.resolve_weekly_expiry('NIFTY')
+
+    Loads brahmand's chain_tools.py directly by file path under a private
+    module name (importlib.util.spec_from_file_location), rather than the
+    old del-sys.modules["tools"]-then-`from tools.chain_tools import ...`
+    trick. That trick relied on antariksh's own `tools` package NOT being
+    reachable/cached at the moment of import — fine in isolation, but in a
+    full-suite run pytest's collection phase has by then already imported
+    every other test module (including ones that install import hooks,
+    e.g. agentops instrumentation wrapping __import__), and this test was
+    intermittently getting a ModuleNotFoundError for `tools.chain_tools`
+    depending on unrelated collection order (found 2026-08-07). Loading by
+    explicit path sidesteps sys.path/sys.modules ambiguity entirely —
+    doesn't matter what else got imported first."""
     print("\n  6.1  B3 chain_tools equivalence")
     import sys
-    from pathlib import Path as _P
+    import importlib.util
 
-    _brahmand = _P(__file__).resolve().parent.parent.parent.parent / "brahmand"
+    _brahmand = Path(__file__).resolve().parent.parent.parent.parent / "brahmand"
     if str(_brahmand) not in sys.path:
-        sys.path.insert(0, str(_brahmand))
-    # Remove antariksh/tools from sys.modules to force brahmand resolution
-    for k in [k for k in sys.modules if k.startswith("tools")]:
-        del sys.modules[k]
-    from tools.chain_tools import _weekly_expiry
+        sys.path.insert(0, str(_brahmand))  # chain_tools.py's own internal imports need this
+    spec = importlib.util.spec_from_file_location(
+        "brahmand_chain_tools_b3", _brahmand / "tools" / "chain_tools.py"
+    )
+    chain_tools = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(chain_tools)
     from config.token_resolver import resolve_weekly_expiry
 
-    ct_str = _weekly_expiry()
+    ct_str = chain_tools._weekly_expiry()
     ct_date = datetime.strptime(ct_str, "%d-%b-%Y").date()
     oracle_date = resolve_weekly_expiry("NIFTY")
     (ok if ct_date == oracle_date else fail)(f"chain_tools={ct_date} != oracle={oracle_date}")

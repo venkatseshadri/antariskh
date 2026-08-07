@@ -418,7 +418,7 @@ def test_AO_13_ta_crew_builds_with_agentops():
     from crews.ta_crew import build_ta_crew
 
     crew = build_ta_crew()
-    assert len(crew.agents) == 2
+    assert len(crew.agents) == 4  # Scout/Analyst/Guardian/Execution, Varaha model
     ao.end_session("Success")
     _clear_api_key_env()
 
@@ -437,7 +437,7 @@ def test_AO_14_all_6_crews_build_traceable():
     from crews.ceo_crew import build_ceo_crew
 
     assert len(build_om_crew().agents) == 3
-    assert len(build_ta_crew().agents) == 2
+    assert len(build_ta_crew().agents) == 4  # Scout/Analyst/Guardian/Execution, Varaha model
     assert len(build_pm_crew().agents) == 2
     assert len(build_am_crew().agents) == 2
     assert len(build_pa_crew().agents) == 2

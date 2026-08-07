@@ -203,12 +203,15 @@ def test_ORCH_07_om_crew_has_3_tasks():
 
 @pytest.mark.engine
 @pytest.mark.orchestration
-def test_ORCH_08_ta_crew_has_2_tasks():
-    """TA crew: 2 agents, 2 tasks, hierarchical process."""
+def test_ORCH_08_ta_crew_has_4_tasks():
+    """TA crew: 4 agents (Scout/Analyst/Guardian/Execution, Varaha model),
+    4 tasks, hierarchical process. Was 2/2 before the Varaha-model build-out
+    (crews/ta_crew.py's build_ta_crew() docstring: "4 agents ... Scout →
+    Analyst → Guardian → Execution") — this test just hadn't been updated."""
 
     crew = build_ta_crew()
-    assert len(crew.agents) == 2, f"TA has 2 agents, got {len(crew.agents)}"
-    assert len(crew.tasks) == 2, f"TA has 2 tasks, got {len(crew.tasks)}"
+    assert len(crew.agents) == 4, f"TA has 4 agents, got {len(crew.agents)}"
+    assert len(crew.tasks) == 4, f"TA has 4 tasks, got {len(crew.tasks)}"
     assert crew.process.name == "hierarchical", (
         f"TA process={crew.process.name}, expected hierarchical"
     )
@@ -485,8 +488,8 @@ def test_ORCH_19_full_om_pm_ta_chain():
 
     # Phase 3: TA validation readiness
     ta_crew = build_ta_crew()
-    assert len(ta_crew.agents) == 2, "TA crew must have 2 agents ready"
-    assert len(ta_crew.tasks) == 2, "TA crew must have 2 tasks ready"
+    assert len(ta_crew.agents) == 4, "TA crew must have 4 agents ready"
+    assert len(ta_crew.tasks) == 4, "TA crew must have 4 tasks ready"
 
 
 @pytest.mark.llm

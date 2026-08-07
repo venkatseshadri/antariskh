@@ -97,7 +97,18 @@ class ScenarioRunner:
         crew.market_state["session_pnl"] = trajectory[-1] if trajectory else 0.0
 
     def seed_history(self, days: int, daily_pnl: List[float] = None):
-        from tests.fixtures.seed_history import seed_jsonl
+        # Flat `fixtures.seed_history`, not `tests.fixtures.seed_history` —
+        # the dotted form depends on the antariksh repo root being on
+        # sys.path with `tests` resolvable as a subpackage (no
+        # tests/__init__.py, so this is namespace-package-implicit and
+        # collection-order-sensitive); intermittently raised
+        # ModuleNotFoundError in a full-suite run depending on what else
+        # got imported first (found 2026-08-07). `tests/` itself is
+        # reliably on sys.path — pytest auto-inserts a collected test
+        # file's own directory when there's no __init__.py — which is
+        # exactly how test_scenarios.py's own top-level
+        # `from fixtures.seed_history import ...` already works.
+        from fixtures.seed_history import seed_jsonl
 
         if daily_pnl is None:
             daily_pnl = [0.0] * days

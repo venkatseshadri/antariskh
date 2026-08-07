@@ -1,47 +1,41 @@
-"""Offline tests for the option-LTP publish path (feed.py → Redis hash).
+"""Offline tests for the option-LTP publish path (feed.py).
 
 Goal: isolate the SENSEX `ltp=0.0` bug seen in capture_sensex.sqlite without a
-live broker. These exercise the *real* feed._publish_option_tick and the real
-TokenResolver with mock/offline data, so a failure here means a code bug and a
-pass here means the bug is in the live tick stream (lp not delivered for BFO).
+live broker. These exercise the real TokenResolver with mock/offline data and
+feed._apply_option_tick (the actual ltp-clobber-guard logic), so a failure
+here means a code bug and a pass here means the bug is in the live tick
+stream (lp not delivered for BFO).
+
+_publish_option_tick itself is now a deliberate no-op (feed.py's own
+docstring: "No Redis — collector downstream reads SQLite option_prices or
+the feed log" — the real per-minute write moved to a batched INSERT INTO
+option_prices in the bar-completion path). It used to publish to a Redis
+hash; those two tests below were rewritten 2026-08-07 to match — they'd been
+asserting Redis-hash content a function that no longer touches Redis at all.
 
 Run: python3 -m pytest tests/test_option_feed_publish.py -q
 """
-import json
 import feed
 from config.token_resolver import TokenResolver
 
 
-class FakeRedis:
-    """Minimal hset capture — _publish_option_tick only calls hset()."""
-
-    def __init__(self):
-        self.h = {}
-
-    def hset(self, key, field, value):
-        self.h.setdefault(key, {})[field] = value
-
-
-def test_publish_real_ltp_roundtrips():
-    """When an option has a real ltp, it lands in the hash unchanged (NIFTY path)."""
-    r = FakeRedis()
+def test_publish_option_tick_is_a_no_op():
+    """Guards the current contract: _publish_option_tick touches nothing
+    (no Redis, no return value) — a real write reappearing here would mean
+    the option_prices SQLite path (feed.py ~line 348) picked up a second,
+    divergent write path again, the exact duplication class this file's
+    header docstring is about."""
     opt = {"tsym": "NIFTY09JUN26C23800", "strike": 23800, "opt_type": "CE", "ltp": 221.3}
-    feed._publish_option_tick(r, opt, "NIFTY")
-    rec = json.loads(r.h["feed:NIFTY:options:ltp"]["NIFTY09JUN26C23800"])
-    assert rec["ltp"] == 221.3
-    assert rec["option_type"] == "CE"
-    assert rec["strike"] == 23800
+    result = feed._publish_option_tick(opt, "NIFTY")
+    assert result is None
+    assert opt == {"tsym": "NIFTY09JUN26C23800", "strike": 23800, "opt_type": "CE", "ltp": 221.3}
 
 
-def test_publish_without_ltp_writes_zero():
-    """Reproduces the SENSEX failure mode: a strike that never received an lp tick
-    is published with ltp=0.0 — exactly what we see in capture_sensex.sqlite.
-    The publish code is *correct*; the defect is upstream (no lp arrives)."""
-    r = FakeRedis()
+def test_publish_option_tick_no_op_without_ltp_too():
     opt = {"tsym": "SENSEX2661174400PE", "strike": 74400, "opt_type": "PE"}  # no 'ltp'
-    feed._publish_option_tick(r, opt, "SENSEX")
-    rec = json.loads(r.h["feed:SENSEX:options:ltp"]["SENSEX2661174400PE"])
-    assert rec["ltp"] == 0.0
+    result = feed._publish_option_tick(opt, "SENSEX")
+    assert result is None
+    assert "ltp" not in opt
 
 
 def test_apply_option_tick_never_clobbers_with_zero():

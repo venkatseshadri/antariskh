@@ -23,6 +23,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import elements as el  # noqa: E402
 import proton_live as pl  # noqa: E402
 from test_proton_live_broker_path import FakeApi  # noqa: E402
 
@@ -175,12 +176,17 @@ def test_required_margin_bug_regression_put_side_no_longer_always_zero(monkeypat
     # ceiling just below the expected required_margin: wing=100
     # (put_short=24000, put_hedge=23900), entry_credit = short_ltp -
     # hedge_ltp = 50.0 - 50.0 = 0 (FakeApi always quotes 50.0)
-    # -> required_margin = (100 - 0) * lot_size(75) = 7500, NOT 0.
-    monkeypatch.setattr(pl, "_nucleus_ceiling", lambda tier="T3_HYDROGEN": (7499.0, None))
+    # -> required_margin = (100 - 0) * lot_size. Read live from
+    # INDEX_CONFIG (config/lot_size.py, real scrip_master value) rather
+    # than a hardcoded literal, so this test doesn't go stale the same
+    # way the 75-vs-65 bug it's regression-testing did.
+    lot_size = pl.INDEX_CONFIG["NIFTY"]["lot_size"]
+    expected_margin = 100 * lot_size
+    monkeypatch.setattr(pl, "_nucleus_ceiling", lambda tier="T3_HYDROGEN": (expected_margin - 1.0, None))
     blocked = pl._try_enter_orbiter(_state(), TODAY, NOW, force_index="NIFTY")
     assert blocked["action"] == "REFUSE_ENTRY"
     assert blocked["reason"] == "nucleus_ceiling_check_failed"
-    assert blocked["required_margin"] == pytest.approx(7500.0)
+    assert blocked["required_margin"] == pytest.approx(expected_margin)
 
 
 def test_nucleus_missing_falls_back_to_broker_margin_check(monkeypatch):
@@ -240,6 +246,15 @@ def test_full_success_live_calls_orbiter_enter_legs_and_saves_state(monkeypatch,
     order-placement call, then persists state on success."""
     monkeypatch.setattr(pl, "LIVE_ENABLED", True)
     monkeypatch.setattr(pl, "STATE_PATH", tmp_path / "state.json")
+    # elements.py's enter_side gates on WS fill-confirmation
+    # (elements.confirm_shoonya_fill) before falling back to a real
+    # get_positions() check; the real function does a genuine SQLite read
+    # keyed by norenordno and returns None for FakeApi's fake order numbers,
+    # which would otherwise misreport this success path as a phantom fill.
+    monkeypatch.setattr(
+        el, "confirm_shoonya_fill",
+        lambda norenordno, broker: {"norenordno": norenordno, "reporttype": "Fill", "status": "COMPLETE"},
+    )
     api = FakeApi()
     _patch_common(monkeypatch, api=api)
     state = _state()

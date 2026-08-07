@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import elements as el  # noqa: E402
 import proton_live as pl  # noqa: E402
 
 
@@ -187,6 +188,20 @@ def test_broker_confirms_flat_false_when_broker_shows_nonzero_qty():
 
 
 # ── _orbiter_enter_legs (the actual live 2-leg spread entry sequence) ────
+#
+# 2026-08-07: _orbiter_enter_legs/_orbiter_exit_side now go through
+# elements.py's OptionsTrader.enter_side/exit_side (TraderFactory-built
+# ProtonTrader) instead of local flat functions — signature changed from
+# (api, legs_raw, prices_dict, qty, sl_mult=) to (api, side_dict, qty,
+# remarks_prefix=), and side['sl_order_ids'] (not a separate sl_order_ids=
+# kwarg) is what exit_side reads. Updated below to match. enter_side also
+# gates on WS fill-confirmation (elements.confirm_shoonya_fill) before
+# falling back to a real get_positions() check — real confirm_shoonya_fill
+# does a genuine SQLite read keyed by norenordno and returns None for these
+# tests' fake order numbers, so tests that need to get PAST that gate
+# without a scripted FakeApi position match mock confirm_shoonya_fill
+# directly (exit_side has no equivalent gate, only fill_rejected(None)==False,
+# so exit-side tests are unaffected).
 
 
 def _legs_raw():
@@ -196,24 +211,46 @@ def _legs_raw():
     }
 
 
-def test_orbiter_enter_legs_success_places_hedge_then_short_then_resting_sl():
+def _entry_side(**overrides):
+    side = {
+        "legs": _legs_raw(),
+        "entry_leg_prices": {"hedge": 40.0, "short": 60.0},
+        "entry_credit": 20.0,
+        "entry_short_ltp": 60.0,
+        "dynamic_sl": 60.0,
+    }
+    side.update(overrides)
+    return side
+
+
+def _mock_ws_fill_confirmed(monkeypatch):
+    monkeypatch.setattr(
+        el, "confirm_shoonya_fill",
+        lambda norenordno, broker: {"norenordno": norenordno, "reporttype": "Fill", "status": "COMPLETE"},
+    )
+
+
+def test_orbiter_enter_legs_success_places_hedge_then_short_then_resting_sl(monkeypatch):
+    _mock_ws_fill_confirmed(monkeypatch)
     api = FakeApi()
-    result = pl._orbiter_enter_legs(api, _legs_raw(), {"hedge": 40.0, "short": 60.0}, 75, sl_mult=1.0)
+    result = pl._orbiter_enter_legs(api, _entry_side(), 75)
     assert result["stage"] == "complete"
     assert result["orders"]["hedge"]["ok"] and result["orders"]["short"]["ok"]
     assert result["sl_orders"]["short"]["ok"]
-    call_names = [c[0] for c in api.calls]
-    # hedge (BUY) must go first — you never want a naked short live even briefly
-    assert call_names[0] == "place_order"
-    assert api.calls[0][1]["buy_or_sell"] == pl.BUY
-    assert api.calls[1][1]["buy_or_sell"] == pl.SELL
+    # hedge (BUY) must go first among the actual order placements — you never
+    # want a naked short live even briefly. enter_side also reads margin
+    # (get_limits) before placing anything, so filter to place_order calls
+    # specifically rather than asserting on the very first API call overall.
+    place_calls = [c for c in api.calls if c[0] == "place_order"]
+    assert place_calls[0][1]["buy_or_sell"] == pl.BUY
+    assert place_calls[1][1]["buy_or_sell"] == pl.SELL
 
 
 def test_orbiter_enter_legs_stops_immediately_if_hedge_fails():
     """If the hedge (protective) leg fails, must NOT proceed to sell the
     naked short — that would be an unhedged real-money position."""
     api = FakeApi(place_order_resp={"stat": "Not_Ok"})
-    result = pl._orbiter_enter_legs(api, _legs_raw(), {"hedge": 40.0, "short": 60.0}, 75, sl_mult=1.0)
+    result = pl._orbiter_enter_legs(api, _entry_side(), 75)
     assert result["stage"] == "failed_hedge"
     assert "short" not in result["orders"]
     assert len([c for c in api.calls if c[0] == "place_order"]) == 1
@@ -228,17 +265,18 @@ def test_orbiter_enter_legs_stops_before_resting_sl_if_short_leg_fails():
         return {"stat": "Ok", "norenordno": "H1"} if call_count["n"] == 1 else {"stat": "Not_Ok"}
 
     api = FakeApi(place_order_resp=scripted)
-    result = pl._orbiter_enter_legs(api, _legs_raw(), {"hedge": 40.0, "short": 60.0}, 75, sl_mult=1.0)
+    result = pl._orbiter_enter_legs(api, _entry_side(), 75)
     assert result["stage"] == "failed_short_hedge_live"
     assert "short" not in result["sl_orders"]
 
 
-def test_orbiter_enter_legs_flags_sl_failure_after_position_is_already_live():
+def test_orbiter_enter_legs_flags_sl_failure_after_position_is_already_live(monkeypatch):
     """The most dangerous gap (found by DS review, 2026-07-19): hedge and
     short both fill, but the resting SL fails to place. The position is
     now LIVE, REAL MONEY, with no broker-side protective stop. This must
     be surfaced via a distinct stage — never silently reported as
     "complete" — even though both directional legs did fill correctly."""
+    _mock_ws_fill_confirmed(monkeypatch)
     call_count = {"n": 0}
 
     def scripted(kwargs):
@@ -247,7 +285,7 @@ def test_orbiter_enter_legs_flags_sl_failure_after_position_is_already_live():
         return {"stat": "Ok", "norenordno": f"O{call_count['n']}"} if call_count["n"] <= 2 else {"stat": "Not_Ok"}
 
     api = FakeApi(place_order_resp=scripted)
-    result = pl._orbiter_enter_legs(api, _legs_raw(), {"hedge": 40.0, "short": 60.0}, 75, sl_mult=1.0)
+    result = pl._orbiter_enter_legs(api, _entry_side(), 75)
     assert result["stage"] == "complete_but_sl_failed"
     assert result["orders"]["hedge"]["ok"] and result["orders"]["short"]["ok"]
     assert result["sl_orders"]["short"]["ok"] is False
@@ -258,11 +296,8 @@ def test_orbiter_enter_legs_flags_sl_failure_after_position_is_already_live():
 
 def test_orbiter_exit_side_cancels_resting_sl_then_closes_both_legs():
     api = FakeApi()
-    side = {
-        "legs": _legs_raw(),
-        "exit_leg_prices": {"short": 55.0, "hedge": 35.0},
-    }
-    result = pl._orbiter_exit_side(api, side, 75, sl_order_ids={"short": "SLORD1"})
+    side = {"legs": _legs_raw(), "sl_order_ids": {"short": "SLORD1"}}
+    result = pl._orbiter_exit_side(api, side, 75, {"short": 55.0, "hedge": 35.0})
     assert result["stage"] == "complete"
     assert result["sl_cancel"]["short"]["ok"] is True
     call_names = [c[0] for c in api.calls]
@@ -275,8 +310,8 @@ def test_orbiter_exit_side_cancels_resting_sl_then_closes_both_legs():
 
 def test_orbiter_exit_side_stops_if_short_buyback_fails():
     api = FakeApi(place_order_resp={"stat": "Not_Ok"})
-    side = {"legs": _legs_raw(), "exit_leg_prices": {"short": 55.0, "hedge": 35.0}}
-    result = pl._orbiter_exit_side(api, side, 75, sl_order_ids={})
+    side = {"legs": _legs_raw(), "sl_order_ids": {}}
+    result = pl._orbiter_exit_side(api, side, 75, {"short": 55.0, "hedge": 35.0})
     assert result["stage"] == "failed_close_short"
 
 
@@ -295,9 +330,9 @@ def test_orbiter_exit_side_retry_skips_already_closed_leg_not_double_closed():
             return {"stat": "Ok", "norenordno": "SHORT_CLOSE_ORD"}
 
     api = ShortOkHedgeFailsApi()
-    side = {"legs": _legs_raw(), "exit_leg_prices": {"short": 55.0, "hedge": 35.0}}
+    side = {"legs": _legs_raw(), "sl_order_ids": {}}
 
-    first = pl._orbiter_exit_side(api, side, 75, sl_order_ids={})
+    first = pl._orbiter_exit_side(api, side, 75, {"short": 55.0, "hedge": 35.0})
     assert first["stage"] == "failed_close_hedge"
     assert side["legs_closed"] == {"short": "SHORT_CLOSE_ORD"}
     short_orders_after_first = sum(
@@ -308,7 +343,7 @@ def test_orbiter_exit_side_retry_skips_already_closed_leg_not_double_closed():
 
     # Retry with the same (mutated) side dict — hedge still fails, but short
     # must be skipped, not re-placed.
-    second = pl._orbiter_exit_side(api, side, 75, sl_order_ids={})
+    second = pl._orbiter_exit_side(api, side, 75, {"short": 55.0, "hedge": 35.0})
     assert second["stage"] == "failed_close_hedge"
     assert second["orders"]["short"]["skipped_already_closed"] is True
     short_orders_after_second = sum(
@@ -324,8 +359,8 @@ def test_orbiter_exit_side_still_closes_legs_if_sl_cancel_fails():
     close the actual position — a stale, already-fired SL blocking the real
     exit would leave a real-money position open with no path to close it."""
     api = FakeApi(cancel_resp={"stat": "Not_Ok", "emsg": "order not found"})
-    side = {"legs": _legs_raw(), "exit_leg_prices": {"short": 55.0, "hedge": 35.0}}
-    result = pl._orbiter_exit_side(api, side, 75, sl_order_ids={"short": "SLORD1"})
+    side = {"legs": _legs_raw(), "sl_order_ids": {"short": "SLORD1"}}
+    result = pl._orbiter_exit_side(api, side, 75, {"short": 55.0, "hedge": 35.0})
     assert result["sl_cancel"]["short"]["ok"] is False
     assert result["stage"] == "complete"
     assert result["orders"]["short"]["ok"] and result["orders"]["hedge"]["ok"]

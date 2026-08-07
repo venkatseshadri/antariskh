@@ -88,7 +88,15 @@ from orbiter_monthly import (
 # _try_enter) is the genuinely monthly-scale regime signal; gate3 (PCR)
 # remains as the entry-day sanity check.
 
-WING_STRIKES = 2
+WING_STRIKES = 4  # was 2 (100pt), widened to 4 (200pt) 2026-08-07 — simulated against real
+# enriched NIFTY history (gate2_strikes + real ATR/PT/SL rules, sigma_multiplier held at
+# 1.0/current short-strike placement, isolating wing width as the only variable): wider
+# wing monotonically increased P&L on the same win/loss trades in every test run, no added
+# stop-outs, since it only makes the hedge cheaper/further OTM without changing how often
+# the short strike itself gets tested. Max loss per lot (wing - credit) roughly doubles
+# accordingly — real capital/margin impact, not free money. gate2.sigma_multiplier
+# (short-strike distance / delta) deliberately left unchanged at 1.0 — a separate lever,
+# revisited later.
 LIVE_ENABLED = os.environ.get("NEUTRON_LIVE_TRADING") == "YES_REAL_MONEY"
 BROKER = os.environ.get("NEUTRON_BROKER", "FLATTRADE").upper()
 NUCLEUS_TIER = "T4_NEUTRON"
@@ -408,185 +416,46 @@ def _open_side(
     return side
 
 
-def _verify_real_entry(api, legs: dict, qty: int, margin_before: float | None) -> dict:
-    """Cross-checks the account's actual position + available margin after
-    placing entry orders — added 2026-08-05 after a real incident: Shoonya
-    returned REST "stat: Ok" + real-looking order numbers for orders placed
-    at 09:00 (before F&O market open at 09:15 — no pre-open session exists
-    for derivatives), but broker order history later showed
-    'Error Occurred : 5 "no data"' for every one of them. fill_confirmation
-    was null too (the WS-based check), but fill_rejected(None) trusts the
-    REST accept by design (reasonable for WS lag, wrong for a genuine silent
-    drop) — nothing caught it. get_positions() is the account's actual
-    current state; it can't be phantom the way a REST accept or a specific
-    order's history lookup can still (per Shoonya's own docs, neither
-    get_orderbook/get_tradebook/single_order_history take a date — they're
-    today/session-scoped, so this check has to happen NOW, immediately
-    after placement, not reconstructed later). Position match is the hard
-    gate; margin consumption is a softer corroborating signal only (margin
-    moves for other reasons too), logged but not blocking on its own."""
-    try:
-        positions = api.get_positions() or []
-        position_readable = True
-    except Exception:
-        positions = []
-        position_readable = False
-    by_tsym = {p.get("tsym"): p for p in positions}
-    hedge_qty = int(float(by_tsym.get(legs["hedge"]["tsym"], {}).get("netqty", 0) or 0))
-    short_qty = int(float(by_tsym.get(legs["short"]["tsym"], {}).get("netqty", 0) or 0))
-    position_ok = position_readable and hedge_qty == qty and short_qty == -qty
+# Entry/exit/SL-replace/verify logic moved to elements.py's NeutronTrader
+# class (shared OOP hierarchy across NEUTRON+/HYDROGEN+/PROTON+, migrated
+# 2026-08-07 after Hydrogen and Proton proved the hierarchy solid) — these
+# were byte-identical copies of hydrogen_ic_pilot_orbiter.py's/proton_live.py's
+# versions, meaning a bug fix here had no way to reach them without a second
+# manual pass (exactly the gap that caused the 2026-08-06/07 incident this
+# file's own fixes were written to close). Thin wrappers here so every
+# existing call site in this file stays unchanged. _roll_leg_live is NOT
+# migrated — it has NIFTY illiquid-strike and hedge-cash-shortfall checks
+# elements.py's roll_leg doesn't (that method is an unmigrated placeholder,
+# unused by Hydrogen/Proton either); stays local on purpose. Trader instance
+# built fresh per call (cheap, no cross-tick state) — matches the
+# one-shot-cron-tick model this file already runs on. Goes through
+# TraderFactory (not a direct NeutronTrader import) so this file only ever
+# names its own parameters (monthly, wing-count) — which concrete class that
+# maps to is the factory's registry's problem, not this file's.
+from elements import TraderFactory
 
-    try:
-        _, avail_margin, _ = check_account_margin(api, BROKER)
-    except Exception:
-        avail_margin = None
-    margin_consumed = (
-        margin_before is not None and avail_margin is not None and avail_margin < margin_before
+
+def _get_trader(api, hooks=None):
+    return TraderFactory.create(
+        api, product_type="NRML", cadence="MONTHLY", strike_method="WING_COUNT", broker=BROKER,
+        hooks=hooks,
     )
-    return {
-        "position_ok": position_ok,
-        "hedge_qty": hedge_qty,
-        "short_qty": short_qty,
-        "expected_qty": qty,
-        "margin_before": margin_before,
-        "margin_after": avail_margin,
-        "margin_consumed": margin_consumed,
-    }
+
+
+def _verify_real_entry(api, legs: dict, qty: int, margin_before: float | None) -> dict:
+    return _get_trader(api).verify_real_entry(legs, qty, margin_before)
 
 
 def _enter_side_live(api, side: dict, qty: int, remarks_prefix: str) -> dict:
-    """Place one side's directional 2-leg spread for real (hedge BUY first,
-    then short SELL, then a resting SL-LMT on the short) — same sequencing
-    as proton_live.py's _orbiter_enter_legs so a mid-sequence failure never
-    leaves a naked short. Resting SL trigger = side['dynamic_sl'], the same
-    ATR-trailing level the software poll already tracks (this file has no
-    separate atr_sl_multiplier() concept; reusing dynamic_sl keeps the
-    broker-side backstop consistent with whatever the software would exit
-    at anyway)."""
-    result = {"stage": None, "orders": {}, "sl_orders": {}}
-    legs = side["legs"]
-    entry_prices = side.get("entry_leg_prices") or {}
-    _, margin_before, _ = check_account_margin(api, BROKER)
-
-    leg = legs["hedge"]
-    r = place_leg(
-        api, BUY, leg["exchange"], leg["tsym"], qty,
-        entry_prices.get("hedge", side["entry_credit"]), remarks=f"{remarks_prefix}_hedge", token=leg["token"],
-    )
-    fc = confirm_shoonya_fill(r.norenordno, BROKER)
-    result["orders"]["hedge"] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw, "fill_confirmation": fc}
-    if not r.ok or fill_rejected(fc):
-        result["stage"] = "failed_hedge"
-        return result
-
-    leg = legs["short"]
-    r = place_leg(
-        api, SELL, leg["exchange"], leg["tsym"], qty,
-        entry_prices.get("short", side["entry_short_ltp"]), remarks=f"{remarks_prefix}_short", token=leg["token"],
-    )
-    fc_short = confirm_shoonya_fill(r.norenordno, BROKER)
-    result["orders"]["short"] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw, "fill_confirmation": fc_short}
-    if not r.ok or fill_rejected(fc_short):
-        result["stage"] = "failed_short_hedge_live"
-        return result
-
-    # Verification order (2026-08-05): WS first (already-flowing data,
-    # zero extra API cost, checked once — see confirm_shoonya_fill's
-    # docstring), REST position/margin check only as a fallback when the WS
-    # didn't positively confirm both legs. reporttype=="Fill" is Shoonya's
-    # own documented signal for a genuine execution (ShoonyaApi-py README,
-    # get_singleorderhistory section) — stronger than `status` alone.
-    fc_hedge = result["orders"]["hedge"]["fill_confirmation"]
-    ws_confirmed = (
-        bool(fc_hedge) and fc_hedge.get("reporttype") == "Fill"
-        and bool(fc_short) and fc_short.get("reporttype") == "Fill"
-    )
-    if not ws_confirmed:
-        verify = _verify_real_entry(api, legs, qty, margin_before)
-        result["position_verify"] = verify
-        if not verify["position_ok"]:
-            hedge_real = verify["hedge_qty"] == qty
-            short_real = verify["short_qty"] == -qty
-            if hedge_real != short_real:
-                # One real, one not — a genuine naked leg sitting at the
-                # broker, same stranding class as a mid-sequence order
-                # failure. Needs a human, not a retry.
-                result["stage"] = "failed_naked_leg_position_mismatch"
-            else:
-                # Neither leg real (both phantom, or the position check
-                # itself was unreadable) — nothing actually happened at the
-                # broker, safe to just retry next tick like any other
-                # failed entry.
-                result["stage"] = "failed_phantom_fill_no_real_position"
-            return result
-
-    r = place_resting_sl(
-        api, BUY, leg["exchange"], leg["tsym"], qty, side["dynamic_sl"], remarks=f"{remarks_prefix}_SL_short",
-    )
-    result["sl_orders"]["short"] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw}
-    if not r.ok:
-        result["stage"] = "complete_but_sl_failed"
-    if result["stage"] is None:
-        result["stage"] = "complete"
-    return result
+    return _get_trader(api).enter_side(side, qty, remarks_prefix)
 
 
 def _exit_side_live(api, side: dict, qty: int, exit_prices: dict | None, remarks_prefix: str) -> dict:
-    """Close one side's 2 legs for real (short buyback first, then hedge
-    sell). Cancels the resting SL first. Tracks legs already closed in
-    side['legs_closed'] (mutated in place, persists across retries) so a
-    retry after a short-succeeds/hedge-fails partial close never re-places
-    the short a second time — same pattern as proton_live.py's
-    _orbiter_exit_side."""
-    result = {"stage": None, "orders": {}, "sl_cancel": {}}
-    result["sl_cancel"] = cancel_resting_sl(api, side.get("sl_order_ids", {}))
-    already_closed = side.setdefault("legs_closed", {})
-    legs = side["legs"]
-    for leg_name, action in (("short", BUY), ("hedge", SELL)):
-        if leg_name in already_closed:
-            result["orders"][leg_name] = {
-                "ok": True, "norenordno": already_closed[leg_name], "skipped_already_closed": True,
-            }
-            continue
-        leg = legs[leg_name]
-        price = (exit_prices or {}).get(leg_name)
-        if price is None:
-            result["stage"] = f"failed_close_{leg_name}_no_price"
-            return result
-        r = place_leg(api, action, leg["exchange"], leg["tsym"], qty, price, remarks=f"{remarks_prefix}_CLOSE_{leg_name}", token=leg["token"])
-        fc = confirm_shoonya_fill(r.norenordno, BROKER)
-        result["orders"][leg_name] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw, "fill_confirmation": fc}
-        if not r.ok or fill_rejected(fc):
-            result["stage"] = f"failed_close_{leg_name}"
-            return result
-        already_closed[leg_name] = r.norenordno or True
-    result["stage"] = "complete"
-    return result
+    return _get_trader(api).exit_side(side, qty, exit_prices, remarks_prefix)
 
 
 def _replace_resting_sl_live(api, side: dict, qty: int, new_trigger: float, remarks_prefix: str) -> dict:
-    """Cancel the existing resting SL and place a new one at the ratcheted
-    trigger. orbiter_tsl_ratchet() updates side['dynamic_sl'] in memory every
-    tick, but the broker-side resting SL-LMT order placed at entry never
-    moved to match — without this, the real backstop stays pinned at its
-    original (looser) trigger forever while the software's own trailing
-    stop tightens, so the two drift apart exactly when it matters most.
-    Best-effort: if the replace leg fails, the OLD resting SL (if the cancel
-    also failed) or nothing (if cancel succeeded but replace didn't) is left
-    — logged either way, never silently dropped, but not blocking the tick."""
-    result = {"cancel": None, "replace": None}
-    old_ordno = side.get("sl_order_ids", {}).get("short")
-    if old_ordno:
-        c = cancel_order(api, old_ordno)
-        result["cancel"] = {"ok": c.ok, "raw": c.raw}
-    leg = side["legs"]["short"]
-    r = place_resting_sl(
-        api, BUY, leg["exchange"], leg["tsym"], qty, new_trigger, remarks=f"{remarks_prefix}_SL_replace",
-    )
-    result["replace"] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw}
-    if r.ok:
-        side.setdefault("sl_order_ids", {})["short"] = r.norenordno
-    return result
+    return _get_trader(api).replace_resting_sl(side, qty, new_trigger, remarks_prefix)
 
 
 def _monthly_bb(closes, today: date, period: int = 20) -> tuple[float | None, float | None, float | None]:

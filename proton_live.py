@@ -246,24 +246,29 @@ def cancel_order(api, orderno: str) -> LiveOrderResult:
     return LiveOrderResult(_ok(resp), _norenordno(resp), resp)
 
 
-def _replace_resting_sl_live(api, side: dict, qty: int, new_trigger: float, remarks_prefix: str) -> dict:
-    """Cancel the existing resting SL and place a new one at new_trigger. Best
-    effort: if the replace leg fails, whatever the cancel left behind is
-    logged either way, never silently dropped, but not blocking the tick.
-    Same pattern as monthly_ic_pilot_orbiter.py's helper of the same name."""
-    result = {"cancel": None, "replace": None}
-    old_ordno = side.get("sl_order_ids", {}).get("short")
-    if old_ordno:
-        c = cancel_order(api, old_ordno)
-        result["cancel"] = {"ok": c.ok, "raw": c.raw}
-    leg = side["legs"]["short"]
-    r = place_resting_sl(
-        api, BUY, leg["exchange"], leg["tsym"], qty, new_trigger, remarks=f"{remarks_prefix}_SL_replace",
+# Entry/exit/SL-replace logic moved to elements.py's ProtonTrader class
+# (shared OOP hierarchy across NEUTRON+/HYDROGEN+/PROTON+, 2026-08-07) — these
+# were independently copy-pasted versions missing fixes NEUTRON+ already got
+# (2026-08-06/07 stranded-leg retry + SL-replace cancel-before-place race).
+# Thin wrappers below; call sites adapted separately to pass the full `side`
+# dict elements expects (see notes at each call site). Trader instance built
+# fresh per call (cheap, no cross-tick state) — matches the one-shot-cron-tick
+# model this file already runs on. Goes through TraderFactory (not a direct
+# ProtonTrader import) so this file only ever names its own parameters
+# (weekly, delta-target) — no broker= passed, ProtonTrader.BROKER="SHOONYA"
+# static default covers it (this file has no BROKER var of its own; it
+# hardcodes Shoonya throughout).
+from elements import TraderFactory
+
+
+def _get_trader(api, hooks=None):
+    return TraderFactory.create(
+        api, product_type="NRML", cadence="WEEKLY", strike_method="DELTA_TARGET", hooks=hooks,
     )
-    result["replace"] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw}
-    if r.ok:
-        side.setdefault("sl_order_ids", {})["short"] = r.norenordno
-    return result
+
+
+def _replace_resting_sl_live(api, side: dict, qty: int, new_trigger: float, remarks_prefix: str) -> dict:
+    return _get_trader(api).replace_resting_sl(side, qty, new_trigger, remarks_prefix)
 
 
 def atr_sl_multiplier(rv: float, median_rv: float) -> float:
@@ -854,91 +859,17 @@ def _orbiter_resolve_two_legs(
     return {"short": by_key.get((short_k, opt_type)), "hedge": by_key.get((hedge_k, opt_type))}
 
 
-def _orbiter_enter_legs(api, legs_raw: dict, leg_prices: dict, qty: int, sl_mult: float) -> dict:
-    """Place directional 2-leg spread (hedge buy first, short sell second) +
-    resting SL-LMT on the short leg. Returns result dict with stage/orders/sl_orders."""
-    result = {"stage": None, "orders": {}, "sl_orders": {}}
-    leg_name, action = ("hedge", BUY)
-    leg = legs_raw[leg_name]
-    r = place_leg(
-        api,
-        action,
-        leg["exchange"],
-        leg["tsym"],
-        qty,
-        leg_prices[leg_name],
-        remarks=f"PROTON_ORBITER_{leg_name}",
-    )
-    result["orders"][leg_name] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw}
-    if not r.ok:
-        result["stage"] = f"failed_{leg_name}"
-        return result
-    leg_name, action = ("short", SELL)
-    leg = legs_raw[leg_name]
-    r = place_leg(
-        api,
-        action,
-        leg["exchange"],
-        leg["tsym"],
-        qty,
-        leg_prices[leg_name],
-        remarks=f"PROTON_ORBITER_{leg_name}",
-    )
-    result["orders"][leg_name] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw}
-    if not r.ok:
-        result["stage"] = f"failed_{leg_name}_hedge_live"
-        return result
-    leg = legs_raw["short"]
-    trigger = leg_prices["short"] * (1 + sl_mult)
-    r = place_resting_sl(
-        api, BUY, leg["exchange"], leg["tsym"], qty, trigger, remarks=f"PROTON_ORBITER_SL_short"
-    )
-    result["sl_orders"]["short"] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw}
-    if not r.ok:
-        result["stage"] = "complete_but_sl_failed"
-    if result["stage"] is None:
-        result["stage"] = "complete"
-    return result
+def _orbiter_enter_legs(api, side: dict, qty: int, remarks_prefix: str = "PROTON_ORBITER") -> dict:
+    """`side` must have entry_leg_prices/entry_credit/entry_short_ltp/
+    dynamic_sl/legs already set by the caller (see call-site notes) — this
+    now adds the fill-confirmation + real-position-verify layer NEUTRON+/
+    HYDROGEN+ already had (ProtonTrader.enter_side); the old version here
+    only checked the REST accept (`r.ok`), never confirmed a real fill."""
+    return _get_trader(api).enter_side(side, qty, remarks_prefix)
 
 
-def _orbiter_exit_side(api, side: dict, qty: int, sl_order_ids: dict) -> dict:
-    """Exit a single side (2 legs: short buyback + hedge sell). Cancels resting
-    SL first. Returns result dict with stage/orders/sl_cancel.
-
-    Closes short then hedge sequentially with an early return on failure —
-    so a retry after a short-succeeds/hedge-fails partial close must not
-    re-place the short order a second time. Tracks completed legs in
-    side["legs_closed"] (mutated in place — `side` is the same dict object
-    the caller holds in pos[...], so this persists across retries without
-    extra wiring) and skips any leg already recorded there."""
-    result = {"stage": None, "orders": {}, "sl_cancel": {}}
-    result["sl_cancel"] = _cancel_resting_sl(api, sl_order_ids)
-    already_closed = side.setdefault("legs_closed", {})
-    for leg_name, action in (("short", BUY), ("hedge", SELL)):
-        if leg_name in already_closed:
-            result["orders"][leg_name] = {
-                "ok": True,
-                "norenordno": already_closed[leg_name],
-                "skipped_already_closed": True,
-            }
-            continue
-        leg = side["legs"][leg_name]
-        r = place_leg(
-            api,
-            action,
-            leg["exchange"],
-            leg["tsym"],
-            qty,
-            side.get("exit_leg_prices", {}).get(leg_name) or 0.0,
-            remarks=f"PROTON_ORBITER_CLOSE_{leg_name}",
-        )
-        result["orders"][leg_name] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw}
-        if not r.ok:
-            result["stage"] = f"failed_close_{leg_name}"
-            return result
-        already_closed[leg_name] = r.norenordno or True
-    result["stage"] = "complete"
-    return result
+def _orbiter_exit_side(api, side: dict, qty: int, exit_prices: dict) -> dict:
+    return _get_trader(api).exit_side(side, qty, exit_prices, "PROTON_ORBITER")
 
 
 def _orbiter_price_side_broker(api, side: dict) -> dict | None:
@@ -1150,9 +1081,8 @@ def _check_exit_orbiter(state: dict, today: date, now: datetime) -> dict | None:
     close_results = []
     for ex in exited:
         side = pos[ex["side"]]
-        sl_ids = side.get("sl_order_ids", {})
         side["exit_leg_prices"] = _orbiter_price_side_broker(api, side)
-        close_result = _orbiter_exit_side(api, side, pos["qty"], sl_ids)
+        close_result = _orbiter_exit_side(api, side, pos["qty"], side["exit_leg_prices"])
         close_results.append({"side": ex["side"], "close_result": close_result})
         # Only drop the leg from tracking if the broker close actually
         # completed. A failed close (network blip, rejection) must stay
@@ -1262,9 +1192,15 @@ def _morph_check_orbiter(state: dict, today: date, now: datetime) -> dict | None
         "legs": legs,
     }
     if LIVE_ENABLED and api is not None:
-        enter_result = _orbiter_enter_legs(
-            api, legs_raw, leg_prices, pos["qty"], BASE_SL_MULT * ATR_SL_MULTIPLIER
-        )
+        new_side["entry_leg_prices"] = leg_prices
+        # Preserve the real broker SL trigger formula the old code used here
+        # (leg_prices["short"] * (1+sl_mult)) rather than the ATR-based
+        # dynamic_sl computed above for software tracking — those two had
+        # silently diverged pre-migration; overwriting here makes the
+        # tracked value match what's actually live at the broker, matching
+        # old behavior exactly (not a silent fix of the divergence itself).
+        new_side["dynamic_sl"] = leg_prices["short"] * (1 + BASE_SL_MULT * ATR_SL_MULTIPLIER)
+        enter_result = _orbiter_enter_legs(api, new_side, pos["qty"])
         if enter_result["stage"].startswith("complete"):
             new_side["sl_order_ids"] = {
                 "short": enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")
@@ -1491,7 +1427,10 @@ def _try_enter_orbiter(
         _save_state(state)
         _log_ledger(event)
         return event
-    enter_result = _orbiter_enter_legs(api, legs_raw, leg_prices, cycle["qty"], sl_mult)
+    side["entry_leg_prices"] = leg_prices
+    # Same trigger-formula preservation as the morph-add call site above.
+    side["dynamic_sl"] = leg_prices["short"] * (1 + sl_mult)
+    enter_result = _orbiter_enter_legs(api, side, cycle["qty"])
     event["enter_result"] = enter_result
     if enter_result["stage"].startswith("complete"):
         side["sl_order_ids"] = {

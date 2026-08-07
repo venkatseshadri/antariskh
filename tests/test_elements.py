@@ -412,6 +412,29 @@ def test_factory_mode_paper_returns_real_class_paper_safe():
     assert t.mode == "PAPER"
 
 
+# ── describe_hooks() — the introspected hook-point contract, consumed by ────
+# docs/HOOK_POINTS.md and meant for an agent/LLM to query before attaching
+# a hook. Guards against a method silently losing its @hookable tag, or the
+# 13-count drifting without anyone noticing.
+
+
+def test_describe_hooks_returns_all_13_hook_points_with_correct_owners():
+    hooks = el.describe_hooks()
+    assert len(hooks) == 13
+    by_method = {h["method"]: h for h in hooks}
+    assert by_method["enter_side"]["owner_class"] == "OptionsTrader"
+    assert by_method["enter_side"]["params"] == ["side", "qty", "remarks_prefix"]
+    assert by_method["check_account_margin"]["owner_class"] == "GenericTrader"
+    assert by_method["check_account_margin"]["params"] == []
+    assert by_method["roll_leg"]["owner_class"] == "OptionsTrader"
+
+
+def test_describe_hooks_omits_non_hookable_methods():
+    methods = {h["method"] for h in el.describe_hooks()}
+    assert "__init__" not in methods
+    assert "_paper_result" not in methods  # GenericTrader helper, not @hookable
+
+
 # ── Regression guard: each live orchestrator file's own _get_trader() ───────
 # wiring actually resolves — catches a typo'd product_type/cadence/
 # strike_method string in any of the three production files before it ever

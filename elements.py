@@ -59,6 +59,7 @@ version, unchanged):
     until the next tick's separate detection path notices.
 """
 import functools
+import inspect
 import time as _time_module
 
 from monthly_ic_pilot import (
@@ -115,7 +116,12 @@ def hookable(method):
     """Decorator marking a Trader method as available for HookRegistry to
     intercept. Zero behavior change when no hook is set for this method
     name (the overwhelmingly common case today — nothing attaches hooks
-    yet) — falls straight through to the real implementation."""
+    yet) — falls straight through to the real implementation.
+
+    Tags the wrapper with `_hookable = True` so `describe_hooks()` below can
+    find every hook point by introspection rather than a hand-maintained
+    list — a method's hookability can never silently drift out of sync with
+    what's actually decorated."""
     name = method.__name__
 
     @functools.wraps(method)
@@ -126,7 +132,41 @@ def hookable(method):
         call_original = functools.partial(method, self)
         return hook(self, name, args, kwargs, call_original)
 
+    wrapper._hookable = True
     return wrapper
+
+
+def describe_hooks() -> list[dict]:
+    """The live, always-accurate contract for every hook point in this
+    file — introspected from the actual @hookable-decorated methods, not a
+    hand-written list that can drift (exactly the kind of drift
+    docs/ELEMENTS_OOP_ARCHITECTURE.md had for NeutronTrader before it was
+    caught and fixed 2026-08-07). Meant to be called by an agent/LLM before
+    attaching a hook, to see current method names/signatures/one-line
+    purpose without reading this whole file. Curated why-to-use-this-one
+    guidance and worked examples (instrumentation/diagnosis/override, plus
+    the read-only-on-risk governance line for order-placing methods) live
+    in docs/HOOK_POINTS.md — that doc is prose-only by design and points
+    back here for the current method list, rather than duplicating it.
+
+    Each entry: method, owner_class (where it's actually defined — a tier
+    subclass inherits it, doesn't redefine it), params (positional args a
+    hook function receives via `args`, self/method_name/kwargs/
+    call_original excluded since those are the same for every hook), doc
+    (first line of the real method's docstring)."""
+    out = []
+    for cls in (GenericTrader, OptionsTrader, FuturesTrader):
+        for name, member in vars(cls).items():
+            if not (callable(member) and getattr(member, "_hookable", False)):
+                continue
+            sig = inspect.signature(member)
+            params = [p for p in sig.parameters if p != "self"]
+            doc = (inspect.getdoc(member) or "").strip().split("\n")[0]
+            out.append({
+                "method": name, "owner_class": cls.__name__,
+                "params": params, "doc": doc,
+            })
+    return out
 
 
 class GenericTrader:

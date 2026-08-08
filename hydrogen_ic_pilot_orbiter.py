@@ -51,6 +51,7 @@ from monthly_ic_pilot import (
     cancel_resting_sl,
     broker_confirms_flat,
     resting_sl_fired_unreconciled,
+    register_reactive_hedge_close,
     confirm_shoonya_fill,
     fill_rejected,
     nucleus_ceiling,
@@ -482,7 +483,9 @@ def _try_enter(instrument: str, closes, today: date, now: datetime) -> dict:
     event["enter_result"] = enter_result
     event["broker"] = BROKER
     if enter_result["stage"].startswith("complete"):
-        side["sl_order_ids"] = {"short": enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")}
+        sl_ordno = enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")
+        side["sl_order_ids"] = {"short": sl_ordno}
+        register_reactive_hedge_close("HYDROGEN", instrument, _SIDE_FOR_STRUCTURE[structure], side, qty, sl_ordno)
         cycle[_SIDE_FOR_STRUCTURE[structure]] = side
         LOG(event)
         return event
@@ -524,12 +527,30 @@ def _mark_open(instrument: str, cycle: dict, closes, today: date, now: datetime)
     # worse, try to close it a second time. Same discipline as proton_live.py's
     # _check_exit reconciliation.
     if LIVE_ENABLED:
+        finalized_sides = []
         for side_name in active_sides:
             side = cycle[side_name]
             if not side.get("sl_order_ids"):
                 continue
             short_tsym = side["legs"]["short"]["tsym"]
             if resting_sl_fired_unreconciled(api, short_tsym):
+                # feed.py's WS-reactive handler (config/tracked_sl_registry.py,
+                # 2026-08-08) may have already closed the hedge — same fix
+                # as monthly_ic_pilot_orbiter.py's _mark_open. Not live-active
+                # for HYDROGEN+ yet (still LIVE_ENABLED=False in practice —
+                # HYDROGEN_LIVE_TRADING unset), built now so it's ready
+                # the moment that flips, not patched in under pressure later.
+                reactive = side.get("reactively_closed")
+                if reactive:
+                    events.append({
+                        "side": side_name,
+                        "reason": "REACTIVE_SL_FIRE_FINALIZED",
+                        "hedge_close": reactive,
+                        "broker": BROKER,
+                    })
+                    cycle[side_name] = None
+                    finalized_sides.append(side_name)
+                    continue
                 stranded = {
                     "cycle": cycle,
                     "reason": "resting_sl_fired_unreconciled",
@@ -541,6 +562,8 @@ def _mark_open(instrument: str, cycle: dict, closes, today: date, now: datetime)
                     "action": "HALT_STRANDED_LEGS",
                     "stranded_legs": stranded,
                 }
+        if finalized_sides:
+            active_sides = [s for s in active_sides if s not in finalized_sides]
 
     for side_name in active_sides:
         side = cycle[side_name]
@@ -703,9 +726,9 @@ def _mark_open(instrument: str, cycle: dict, closes, today: date, now: datetime)
                             api, new_side, qty, remarks_prefix=f"HYDROGEN_{instrument}_MORPH"
                         )
                         if enter_result["stage"].startswith("complete"):
-                            new_side["sl_order_ids"] = {
-                                "short": enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")
-                            }
+                            sl_ordno = enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")
+                            new_side["sl_order_ids"] = {"short": sl_ordno}
+                            register_reactive_hedge_close("HYDROGEN", instrument, other_side_name, new_side, qty, sl_ordno)
                             cycle[other_side_name] = new_side
                             cycle["phase"] = "CONSOLIDATION"
                             events.append(

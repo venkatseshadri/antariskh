@@ -47,7 +47,7 @@ sys.path.insert(0, "/usr/local/lib/python3.12/dist-packages")
 from api_helper import NorenApiPy
 
 sys.path.insert(0, str(PROJECT_ROOT))
-from config.sqlite_schema import open_capture_db, init_order_updates_schema
+from config.sqlite_schema import open_capture_db, init_order_updates_schema, get_sqlite_capture_path
 
 CRED_FILE = SHOONYA_DIR / "cred.yml"
 INSTRUMENTS_FILE = PROJECT_ROOT / "config" / "instruments.yaml"
@@ -263,6 +263,18 @@ def _get_capture_db(instrument: str):
 
 _orders_db = None
 
+# The authenticated Shoonya session — set once in main() right after
+# NorenApiPy() is constructed there, never reassigned to a new object after
+# that (reconnects re-authenticate the SAME object in place, see main()'s
+# _authenticate/reconnect loop), so this module-level reference stays valid
+# for the process's whole lifetime. Added 2026-08-08 so a reactive
+# SL-fired handler (see register_sl_fired_handler below) can place its
+# close-hedge REST call using Penguin's one session — the same session
+# every tier's monitoring already goes through — without needing its own
+# broker login. None until main() runs; a handler firing before that (e.g.
+# under test, or a startup-race in production) must check for it.
+_api = None
+
 
 def _get_orders_db():
     """Dedicated 'ORDERS' pseudo-instrument DB (capture_orders.sqlite) — not tied
@@ -308,6 +320,125 @@ def _write_order_update(msg: dict):
         )
     except Exception as e:
         log.warning(f"Order-update write failed: {e} | msg={msg}")
+
+    _react_to_tracked_sl_fire(msg)
+
+
+# ── Reactive hedge-close: WS-driven, no per-tier polling — 2026-08-08 ────────
+# Monitoring is always through Penguin's one WS (this callback IS that);
+# placing the actual close order is always a separate REST call, never
+# through the WS itself. tracked_sl_registry.py is the shared handoff (a
+# SQLite table, not an in-memory registry) because each tier runs as its own
+# OS process — cron-invoked, separate from this daemon — so there's no
+# shared Python memory to register a callback into directly. A tier calls
+# tracked_sl_registry.register() right after successfully placing a resting
+# SL; this process claims it (pop_if_active, idempotent — a duplicate WS
+# message for an already-reacted order is a safe no-op) and dispatches to
+# whichever handler that tier registered below.
+#
+# NOT wired to a real handler yet — `api` (the authenticated broker session
+# the close REST call needs) is a local variable inside this file's
+# connection loop today, not accessible from a plain module-level function.
+# That needs fixing first (module-level `_api` set once on authenticate,
+# same pattern _get_orders_db already uses for its own lazy-init global) —
+# flagged here rather than guessed at, since a wrong guess on the live
+# capture process's own session object is exactly the kind of mistake that
+# takes down data flow for every tier at once, not just the one hedge-close
+# it was meant to help.
+from config import tracked_sl_registry  # noqa: E402
+
+_TIER_SL_FIRED_HANDLERS: dict[str, "callable"] = {}
+
+
+def register_sl_fired_handler(tier: str, handler) -> None:
+    """handler(norenordno: str, msg: dict, context: dict) -> None. Called
+    from THIS WS callback thread the moment a tracked resting SL for `tier`
+    shows status=='COMPLETE' — must not raise (wrapped below regardless,
+    matching _write_order_update's own discipline) and should place its
+    close-hedge REST call directly, not queue or defer it."""
+    _TIER_SL_FIRED_HANDLERS[tier] = handler
+
+
+def _react_to_tracked_sl_fire(msg: dict) -> None:
+    if msg.get("status") != "COMPLETE":
+        return
+    norenordno = msg.get("norenordno")
+    if not norenordno:
+        return
+    try:
+        claimed = tracked_sl_registry.pop_if_active(norenordno)
+        if claimed is None:
+            return  # not tracked, or already reacted (duplicate WS message)
+        handler = _TIER_SL_FIRED_HANDLERS.get(claimed["tier"])
+        if handler is None:
+            log.warning(f"No SL-fired handler registered for tier={claimed['tier']} (norenordno={norenordno})")
+            return
+        handler(norenordno, msg, claimed["context"])
+    except Exception as e:
+        log.warning(f"SL-fired reaction failed for norenordno={norenordno}: {e}")
+
+
+_ATOM_STATE_PATH = {
+    "NIFTY": "/home/trading_ceo/atom/data/atom_state.sqlite",
+    "SENSEX": "/home/trading_ceo/atom/data/atom_state_sensex.sqlite",
+}
+
+
+def _atom_sl_fired_handler(norenordno: str, msg: dict, context: dict) -> None:
+    """Closes ATOM's hedge leg the moment its short's resting SL fires —
+    deliberately marketable, not limit-then-wait-then-escalate: a fully
+    automated WS-reactive path has no natural "has it been too long yet"
+    signal (that's inherently time-based, not event-based — WS tells you
+    what happened, not that nothing has happened for N seconds), so this
+    takes the same fallback live_lifecycle.escalate_hedge_close_to_market
+    already treats as correct once patience runs out, immediately, trading
+    a little theta edge for certainty and zero added polling.
+
+    Cross-repo import of ATOM's own classes happens HERE, not at feed.py
+    module load — a broken/missing ATOM checkout can only ever affect this
+    one reaction (caught by _react_to_tracked_sl_fire's own try/except),
+    never feed.py's own startup or any other instrument's data flow."""
+    if _api is None:
+        log.warning(f"ATOM SL-fired handler: no authenticated session yet, skipping norenordno={norenordno}")
+        return
+    import sqlite3
+    import sys
+    sys.path.insert(0, "/home/trading_ceo/atom/src")
+    from atom.elements import AtomTrader
+    from atom.atom_state import AtomState
+    from atom.order_updates_reader import OrderUpdatesReader
+
+    state = AtomState(_ATOM_STATE_PATH[context["index"]])
+    reader = OrderUpdatesReader(str(get_sqlite_capture_path("ORDERS")))
+    trader = AtomTrader(_api, reader=reader, mode="LIVE")
+
+    # Fresh hedge price from Penguin's OWN already-flowing option capture
+    # (option_prices, the same WS-fed table _persist_bar_and_options writes)
+    # — no REST quote lookup, no broker token needed, just the tsym already
+    # known at entry time. Monitoring stays WS-sourced end to end; only the
+    # close itself is a REST call (2026-08-08 direction).
+    capture_db = get_sqlite_capture_path(context["index"])
+    conn = sqlite3.connect(f"file:{capture_db}?mode=ro", uri=True)
+    try:
+        row = conn.execute(
+            "SELECT ltp FROM option_prices WHERE tsym = ? ORDER BY timestamp DESC LIMIT 1",
+            (context["hedge_tsym"],),
+        ).fetchone()
+    finally:
+        conn.close()
+    ltp = row[0] if row and row[0] else None
+    if not ltp:
+        log.warning(f"ATOM SL-fired handler: no captured ltp for hedge tsym={context.get('hedge_tsym')}, skipping close (norenordno={norenordno})")
+        return
+
+    result = trader.close_hedge_leg(
+        state, context["position_ts"], context["exchange"],
+        context["hedge_action"], context["qty"], limit_price=None, ltp=ltp,
+    )
+    log.info(f"ATOM reactive hedge-close: norenordno={norenordno} position_ts={context['position_ts']} result={result}")
+
+
+register_sl_fired_handler("ATOM", _atom_sl_fired_handler)
 
 
 def _persist_bar_and_options(completed: dict):
@@ -614,6 +745,8 @@ def main():
 
     # ── Shoonya session ───────────────────────────────────────────────────
     api = NorenApiPy()
+    global _api
+    _api = api
 
     def _authenticate(fresh_creds: dict) -> None:
         api.injectOAuthHeader(fresh_creds["Access_token"], fresh_creds["UID"], fresh_creds["Account_ID"])

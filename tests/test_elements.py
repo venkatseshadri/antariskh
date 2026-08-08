@@ -435,6 +435,47 @@ def test_describe_hooks_omits_non_hookable_methods():
     assert "_paper_result" not in methods  # GenericTrader helper, not @hookable
 
 
+# ── close_hedge_only — WS-reactive hedge-close, no new close primitive ──────
+
+
+def test_close_hedge_only_skips_short_places_only_hedge(monkeypatch):
+    _patch_broker_calls(monkeypatch)
+    t = el.OptionsTrader(None, mode="LIVE")
+    side = _side()
+    result = el.close_hedge_only(t, side, 75, 42.5, "REACTIVE_TEST")
+    assert result["stage"] == "complete"
+    assert result["orders"]["short"]["skipped_already_closed"] is True
+    assert result["orders"]["hedge"]["ok"] is True
+    assert side["legs_closed"]["short"] == "SL_FIRED_EXTERNALLY"
+
+
+def test_close_hedge_only_places_exactly_one_real_order(monkeypatch):
+    placed = []
+
+    def track_place_leg(*a, **k):
+        placed.append(a)
+        return _ok()
+
+    _patch_broker_calls(monkeypatch, place_leg=track_place_leg)
+    t = el.OptionsTrader(None, mode="LIVE")
+    result = el.close_hedge_only(t, _side(), 75, 42.5, "REACTIVE_TEST")
+    assert result["stage"] == "complete"
+    assert len(placed) == 1  # only the hedge leg, never a second attempt at the short
+
+
+def test_close_hedge_only_hedge_close_price_is_the_one_passed_in(monkeypatch):
+    seen_prices = []
+
+    def track_place_leg(api, action, exchange, tsym, qty, price, remarks, token=None):
+        seen_prices.append(price)
+        return _ok()
+
+    _patch_broker_calls(monkeypatch, place_leg=track_place_leg)
+    t = el.OptionsTrader(None, mode="LIVE")
+    el.close_hedge_only(t, _side(), 75, 99.9, "REACTIVE_TEST")
+    assert seen_prices == [99.9]
+
+
 # ── Regression guard: each live orchestrator file's own _get_trader() ───────
 # wiring actually resolves — catches a typo'd product_type/cadence/
 # strike_method string in any of the three production files before it ever

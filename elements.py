@@ -790,3 +790,30 @@ class TraderFactory:
         if trader_cls is None:
             raise ValueError(f"No trader registered for {key}")
         return trader_cls(api, broker=broker, mode=mode, hooks=hooks)
+
+
+def close_hedge_only(trader: "OptionsTrader", side: dict, qty: int, hedge_price: float, remarks_prefix: str) -> dict:
+    """Close just the hedge leg of a spread whose short is ALREADY closed
+    at the broker (the resting SL fired) — no new close-hedge primitive
+    needed on OptionsTrader: pre-marking the short as closed in
+    side['legs_closed'] makes exit_side's own idempotent retry-skip logic
+    (already verified — see test_elements.py's
+    test_exit_side_retry_does_not_double_close_already_closed_leg) skip it
+    and place only the hedge's close order.
+
+    Built 2026-08-08 for the WS-driven reactive hedge-close direction: when
+    Penguin's order_update_callback (feed.py) sees a tracked resting SL fire,
+    the short is already flat — reconciling that AND closing the hedge used
+    to mean HALT_STRANDED_LEGS and a human (the exact 2026-08-06/07 NEUTRON+
+    incident this whole migration traces back to). This is the generic half
+    of the fix: given a Trader instance and the current side, do the hedge
+    close. Wiring it against each tier's own state file (Neutron/Hydrogen/
+    Proton each persist position state differently — see monthly_ic_pilot_
+    orbiter.py's plain-JSON cycle file, proton_live.py's state dict) is the
+    deliberately NOT-yet-done half — a live, currently-open NEUTRON+
+    position exists as of this commit; guessing at a reactive write-back
+    against its real state file wasn't worth rushing. feed.py's ATOM handler
+    (_atom_sl_fired_handler) is the worked example of what each tier's own
+    handler needs to do once that per-tier state read/write is built."""
+    side.setdefault("legs_closed", {})["short"] = "SL_FIRED_EXTERNALLY"
+    return trader.exit_side(side, qty, {"hedge": hedge_price}, remarks_prefix)

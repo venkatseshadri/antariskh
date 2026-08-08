@@ -158,12 +158,17 @@ classDiagram
 **Intraday vs overnight, added 2026-08-07**: `OptionsTrader` splits into
 `OvernightOptionsTrader` (NEUTRON+/HYDROGEN+/PROTON+ — NRML carry-forward,
 positions held across sessions) and `IntradayOptionsTrader` (ATOM's shape —
-forced same-day square-off, `PRODUCT_TYPE="MIS"`). **`IntradayOptionsTrader`
-is unverified** — ATOM is a separate codebase this migration has
-deliberately never examined, so `PRODUCT_TYPE="MIS"` is an assumption from
-how intraday F&O trading normally works, not a fact checked against ATOM's
-actual code. No tier is wired to it. Don't treat it as confirmed until
-someone actually reads ATOM's order-placement code.
+forced same-day square-off, `PRODUCT_TYPE="MIS"`). **Confirmed 2026-08-08**
+against ATOM's real `broker_live.py` (`product_type=INTRADAY`, Shoonya's
+"I") — was an unverified assumption before that. A real tier is now wired
+to it: `AtomTrader`, in ATOM's own repo
+(`/home/trading_ceo/atom/src/atom/elements.py`), a genuine cross-repo
+subclass — `enter_side`/`verify_real_entry`/`verify_positions` inherited
+unchanged, the primitives overridden to call ATOM's own broker functions,
+and ATOM-specific new methods (`sync_exit`/`close_hedge_leg`/`step_tsl`/etc)
+for the parts with no equivalent shape here (ATOM's exit is async and
+broker-SL-fire-driven, not a synchronous `exit_side` call). See that file's
+module docstring for the full inherited/overridden/new breakdown.
 
 **`PRODUCT_TYPE`/`EXPIRY_CADENCE`/`STRIKE_METHOD`/etc. are documentation
 only right now** — none of them are read by any method in `elements.py`.
@@ -325,7 +330,7 @@ assert t.paper_orders[2]["trigger"] == side["dynamic_sl"]
 | `OptionsTrader` | Built | 2-leg (short+hedge) spread execution. All current tiers are options tiers. |
 | `FuturesTrader` | Stub only | Sibling of `OptionsTrader`, empty — no futures tier exists to justify building it out yet. |
 | `OvernightOptionsTrader` | Built, placeholder | `PRODUCT_TYPE="NRML"` — documents the shape all 3 overnight tiers share; not read by any method yet. |
-| `IntradayOptionsTrader` | Built, placeholder, **unverified** | `PRODUCT_TYPE="MIS"` assumed for ATOM's shape, not checked against ATOM's real code. No tier wired to it. |
+| `IntradayOptionsTrader` | Built + wired (2026-08-08) | `PRODUCT_TYPE="MIS"` confirmed against ATOM's real `broker_live.py`. `AtomTrader` (ATOM's own repo) is a real cross-repo subclass — see elements.py's `IntradayOptionsTrader` docstring. |
 | `HydrogenTrader` | Built + wired | `hydrogen_ic_pilot_orbiter.py`'s wrapper functions call this class. `EXPIRY_CADENCE`/`STRIKE_METHOD`/`WING_STRIKES` are metadata only. |
 | `ProtonTrader` | Built + wired | `proton_live.py`'s wrapper functions call this class. `EXPIRY_CADENCE`/`STRIKE_METHOD`/`INSTRUMENTS`/`TARGET_DELTA`/`WING_PCT` are metadata only. |
 | `NeutronTrader` | Built + wired (2026-08-07, migrated last per plan) | `monthly_ic_pilot_orbiter.py`'s wrapper functions call this class. `EXPIRY_CADENCE="MONTHLY"`, `STRIKE_METHOD="WING_COUNT"`, `WING_STRIKES=4` (widened from 2 same day, separate change). `roll_leg` NOT migrated — `_roll_leg_live` stays local, has illiquid-strike/hedge-cash-shortfall checks `OptionsTrader.roll_leg` doesn't. |

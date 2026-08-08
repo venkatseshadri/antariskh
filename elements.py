@@ -653,13 +653,19 @@ class MockOvernightOptionsTrader(OvernightOptionsTrader):
 
 
 class IntradayOptionsTrader(OptionsTrader):
-    """ATOM's shape, not ATOM's code — placeholder. ATOM is a separate,
-    not-yet-examined codebase (deliberately deferred from this migration,
-    see antariksh CLAUDE.md/memory), so PRODUCT_TYPE="MIS" here is an
-    assumption from how intraday F&O trading normally works (forced
-    same-day square-off), not something verified against ATOM's actual
-    code. Don't treat this as confirmed ATOM behavior until someone
-    checks. No tier wired to this yet."""
+    """ATOM's shape. PRODUCT_TYPE="MIS" confirmed 2026-08-08 against ATOM's
+    real code (`broker_live.py`'s `product_type=INTRADAY` — Shoonya's "I",
+    forced same-day square-off) — was an unverified assumption before that.
+    Real subclass now exists: `AtomTrader` in ATOM's own repo
+    (`/home/trading_ceo/atom/src/atom/elements.py`), a genuine cross-repo
+    child class (not a parallel reimplementation) — see that file's module
+    docstring for exactly what's inherited unchanged (`enter_side`'s
+    hedge→short→SL sequencing, `verify_real_entry`/`verify_positions`),
+    what's overridden with the same signature (the primitives, routed to
+    ATOM's `broker_live.py`), and what's new because it has no equivalent
+    shape here (ATOM's exit is an async, broker-SL-fire-driven multi-step
+    flow, not a synchronous `exit_side` call; TSL is one in-place
+    `modify_sl`, not `replace_resting_sl`'s cancel-then-place-new)."""
     PRODUCT_TYPE = "MIS"
 
 

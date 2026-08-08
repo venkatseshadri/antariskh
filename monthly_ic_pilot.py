@@ -411,6 +411,38 @@ def resting_sl_fired_unreconciled(api, short_tsym: str) -> bool:
     return qty is not None and qty == 0
 
 
+def register_reactive_hedge_close(tier: str, instrument: str, side_name: str, side: dict, qty: int, sl_norenordno: str | None) -> None:
+    """Hands the just-placed resting SL off to feed.py's WS-driven reactive
+    hedge-close (config/tracked_sl_registry.py) — 2026-08-08 direction:
+    monitoring is always through Penguin's one WS, no per-tier polling.
+    Shared by monthly_ic_pilot_orbiter.py (tier="NEUTRON") and proton_live.py
+    (tier="PROTON") — both confirmed live on Shoonya 2026-08-08 (same broker/
+    session Penguin holds, so the reactive close can actually route through
+    it; HYDROGEN+ is cron-active but still LIVE_ENABLED=False, paper only,
+    nothing real to react to yet — not wired).
+
+    `side_name` ("put"/"call") plus `instrument` is this tier's position
+    identity — both tiers key their open cycle by side_name, not a single
+    position_ts like ATOM. Never raises: a failed registration falls back
+    to the pre-existing poll-based resting_sl_fired_unreconciled detection
+    next tick, not a live-order failure."""
+    if not sl_norenordno:
+        return
+    try:
+        from config import tracked_sl_registry
+        hedge = side["legs"]["hedge"]
+        tracked_sl_registry.register(sl_norenordno, tier, {
+            "instrument": instrument,
+            "side_name": side_name,
+            "exchange": side["legs"]["short"]["exchange"],
+            "hedge_action": BUY,
+            "qty": qty,
+            "hedge_tsym": hedge["tsym"],
+        })
+    except Exception:
+        pass
+
+
 def shoonya_order_status(norenordno: str) -> dict | None:
     """Reads the latest status for a Shoonya order number from feed.py's own
     order_updates SQLite table (Shoonya-account-scoped — feed.py's WS already

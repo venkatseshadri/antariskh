@@ -441,6 +441,59 @@ def _atom_sl_fired_handler(norenordno: str, msg: dict, context: dict) -> None:
 register_sl_fired_handler("ATOM", _atom_sl_fired_handler)
 
 
+def _overnight_sl_fired_handler(tier: str, trader_cls_name: str):
+    """Shared handler builder for NEUTRON/PROTON — both confirmed live on
+    Shoonya 2026-08-08 (same session Penguin holds). Places the reactive
+    hedge-close via elements.close_hedge_only (no cross-repo import needed,
+    elements.py lives in this repo) but deliberately does NOT write back to
+    the tier's own state file (Neutron: plain JSON cycle file; Proton:
+    state["orbiter_position"]) — the existing poll-based
+    resting_sl_fired_unreconciled check halts on the NEXT tick regardless,
+    since it only checks the short leg's qty, not the hedge. This handler's
+    real value is speed (closing the hedge within seconds, not up to a
+    15-min poll gap — the exposure window the 2026-08-06/07 incident sat in)
+    and reduced risk (hedge isn't left naked to price/theta for that gap),
+    not eliminating the halt-for-human step. Writing state back safely is
+    deliberately deferred — HALT_STRANDED_LEGS finding an already-flat
+    position is a fast human confirm-and-clear, not a live-order risk."""
+    def handler(norenordno: str, msg: dict, context: dict) -> None:
+        if _api is None:
+            log.warning(f"{tier} SL-fired handler: no authenticated session yet, skipping norenordno={norenordno}")
+            return
+        import sqlite3
+        import elements as el
+
+        trader_cls = getattr(el, trader_cls_name)
+        trader = trader_cls(_api, broker="SHOONYA", mode="LIVE")
+
+        capture_db = get_sqlite_capture_path(context["instrument"])
+        conn = sqlite3.connect(f"file:{capture_db}?mode=ro", uri=True)
+        try:
+            row = conn.execute(
+                "SELECT ltp FROM option_prices WHERE tsym = ? ORDER BY timestamp DESC LIMIT 1",
+                (context["hedge_tsym"],),
+            ).fetchone()
+        finally:
+            conn.close()
+        ltp = row[0] if row and row[0] else None
+        if not ltp:
+            log.warning(f"{tier} SL-fired handler: no captured ltp for hedge tsym={context.get('hedge_tsym')}, skipping close (norenordno={norenordno})")
+            return
+
+        side = {"legs": {
+            "hedge": {"exchange": context["exchange"], "tsym": context["hedge_tsym"], "token": None},
+            "short": {"exchange": context["exchange"], "tsym": None, "token": None},
+        }}
+        result = el.close_hedge_only(trader, side, context["qty"], ltp, f"{tier}_REACTIVE")
+        log.info(f"{tier} reactive hedge-close: norenordno={norenordno} instrument={context.get('instrument')} side={context.get('side_name')} result={result}")
+
+    return handler
+
+
+register_sl_fired_handler("NEUTRON", _overnight_sl_fired_handler("NEUTRON", "NeutronTrader"))
+register_sl_fired_handler("PROTON", _overnight_sl_fired_handler("PROTON", "ProtonTrader"))
+
+
 def _persist_bar_and_options(completed: dict):
     """Write 1-min bar + option prices in one BEGIN IMMEDIATE txn (T14)."""
     instrument = completed["instrument"]

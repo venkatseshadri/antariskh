@@ -73,6 +73,7 @@ from monthly_ic_pilot import (
     RISK_FREE_RATE,
     shoonya_order_status,
     FILL_FAILURE_STATUSES,
+    register_reactive_hedge_close,
 )
 from backtester import black_scholes_call, black_scholes_put
 import orbiter_weekly as orbiter_mod
@@ -1202,9 +1203,9 @@ def _morph_check_orbiter(state: dict, today: date, now: datetime) -> dict | None
         new_side["dynamic_sl"] = leg_prices["short"] * (1 + BASE_SL_MULT * ATR_SL_MULTIPLIER)
         enter_result = _orbiter_enter_legs(api, new_side, pos["qty"])
         if enter_result["stage"].startswith("complete"):
-            new_side["sl_order_ids"] = {
-                "short": enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")
-            }
+            sl_ordno = enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")
+            new_side["sl_order_ids"] = {"short": sl_ordno}
+            register_reactive_hedge_close("PROTON", pos["index"], other_side_name, new_side, pos["qty"], sl_ordno)
         else:
             return {
                 "action": "MORPH_ADD_FAILED",
@@ -1433,9 +1434,9 @@ def _try_enter_orbiter(
     enter_result = _orbiter_enter_legs(api, side, cycle["qty"])
     event["enter_result"] = enter_result
     if enter_result["stage"].startswith("complete"):
-        side["sl_order_ids"] = {
-            "short": enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")
-        }
+        sl_ordno = enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")
+        side["sl_order_ids"] = {"short": sl_ordno}
+        register_reactive_hedge_close("PROTON", cycle.get("index"), side_name, side, cycle["qty"], sl_ordno)
         cycle[side_name] = side
         state["orbiter_position"] = cycle
         _save_state(state)

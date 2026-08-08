@@ -12,16 +12,16 @@ Take-Profit, Dynamic Legging. Enters any trading day vol-filter passes. Static
 PT (60% credit) / SL (1.0x credit) backstop always active.
 
 Real-order path (2026-07-27, Board-gated, DRY by default): LIVE_ENABLED gates
-actual Flattrade order placement, same on/off pattern as proton_live.py's
+actual order placement, same on/off pattern as proton_live.py's
 PROTON_LIVE_TRADING. Deliberately NOT parallel to PROTON's dual-index
 alternation — NIFTY and SENSEX are fully independent processes here (own
 cron, own state, own ledger), matching this file's existing paper design;
-neither instrument's entry depends on the other's expiry. Broker is Flattrade,
-not Shoonya — proton_live.py's own docstring flags Flattrade order placement
-as never tested in this codebase (that's WHY PROTON switched to Shoonya);
-this file is the first real test of that path, so treat LIVE_ENABLED=True
-here as materially higher-risk than PROTON's proven Shoonya path until it has
-a verified live fill.
+neither instrument's entry depends on the other's expiry. Broker is Shoonya
+(`NEUTRON_BROKER=SHOONYA` in run_monthly_ic_pilot_orbiter_*.sh, confirmed
+against the real live crontab 2026-08-08) — this docstring originally said
+Flattrade, from an earlier plan; the live switch to Shoonya happened without
+this comment being updated. Don't trust this file's own prose over
+NEUTRON_BROKER's actual env value.
 """
 
 import inspect
@@ -49,6 +49,7 @@ from monthly_ic_pilot import (
     cancel_resting_sl,
     broker_confirms_flat,
     resting_sl_fired_unreconciled,
+    register_reactive_hedge_close,
     confirm_shoonya_fill,
     fill_rejected,
     nucleus_ceiling,
@@ -186,6 +187,13 @@ def _leg_decay_pct(entry_price: float, current_price: float) -> float:
     if entry_price <= 0:
         return 0.0
     return (entry_price - current_price) / entry_price
+
+
+def _register_reactive_hedge_close(instrument: str, side_name: str, side: dict, qty: int, sl_norenordno: str | None) -> None:
+    """Thin NEUTRON-tagged wrapper over monthly_ic_pilot.register_reactive_hedge_close
+    (shared with proton_live.py — same registration shape, different tier tag).
+    See that function's docstring for the full rationale."""
+    register_reactive_hedge_close("NEUTRON", instrument, side_name, side, qty, sl_norenordno)
 
 
 def _hedge_cash_shortfall(hedge_price: float | None, qty: int, cash_avail: float | None) -> dict | None:
@@ -683,7 +691,9 @@ def _try_enter(instrument: str, closes, today: date, now: datetime) -> dict:
     event["enter_result"] = enter_result
     event["broker"] = BROKER
     if enter_result["stage"].startswith("complete"):
-        side["sl_order_ids"] = {"short": enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")}
+        sl_ordno = enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")
+        side["sl_order_ids"] = {"short": sl_ordno}
+        _register_reactive_hedge_close(instrument, _SIDE_FOR_STRUCTURE[structure], side, qty, sl_ordno)
         cycle[_SIDE_FOR_STRUCTURE[structure]] = side
         LOG(event)
         return event
@@ -1021,9 +1031,9 @@ def _mark_open(instrument: str, cycle: dict, closes, today: date, now: datetime)
                             api, new_side, qty, remarks_prefix=f"NEUTRON_{instrument}_MORPH"
                         )
                         if enter_result["stage"].startswith("complete"):
-                            new_side["sl_order_ids"] = {
-                                "short": enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")
-                            }
+                            sl_ordno = enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")
+                            new_side["sl_order_ids"] = {"short": sl_ordno}
+                            _register_reactive_hedge_close(instrument, other_side_name, new_side, qty, sl_ordno)
                             cycle[other_side_name] = new_side
                             cycle["phase"] = "CONSOLIDATION"
                             events.append(

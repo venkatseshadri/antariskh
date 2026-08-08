@@ -104,6 +104,40 @@ session" comment does not describe what's actually live.
    `AtomState`'s schema, and this is a PnL-accounting-accuracy gap, not a
    position-safety one (the hedge itself closes reactively either way, via
    #8/AtomState write-back, which IS confirmed working).
+10. **HYDROGEN+ now has the same reconciliation fix as Neutron/Proton**
+    (`hydrogen_ic_pilot_orbiter.py`, commit `antariksh@76cfdc0`) — inert
+    today (`HYDROGEN_LIVE_TRADING` unset, paper only), built ready for
+    whenever it goes live. Deliberately NOT given a `feed.py` handler yet:
+    its broker defaults to FLATTRADE, and Penguin's session is Shoonya-only
+    — registering a handler now would misfire the moment Hydrogen goes
+    live on its current default broker. Confirmed the current state (no
+    handler registered) degrades safely: a tracked SL for tier=HYDROGEN
+    just logs a warning and no-ops, verified directly. Before flipping
+    Hydrogen live: either set `HYDROGEN_BROKER=SHOONYA`, or build a second
+    Flattrade session into feed.py, then add its handler.
+11. **AtomTrader/HookRegistry still unwired from ATOM's real live path**
+    (`runner.py` calls `live_lifecycle` directly) — deliberately
+    deprioritized given time constraints (2026-08-08, targeting Monday
+    readiness): this is an architecture migration, not an active defect —
+    ATOM's live path works correctly today without it, just without hooks
+    reachable on real orders. Same reasoning applies to extending
+    PORCUPINE's mock feed to simulate order-update WS events (pure test
+    infrastructure, zero live risk, but a separate build) — both deferred,
+    not because they don't matter, but because rushing either under a
+    Monday deadline risks introducing a new bug for no Monday-relevant gain.
+
+## Monday-readiness summary (2026-08-08)
+
+All defects found this session are fixed and tested (558/554 antariksh,
+600/600 ATOM at final check). Per-tier status:
+- **NEUTRON+**: live, Shoonya, real open position, reactive hedge-close +
+  reconciliation fix in place, state write-back confirmed working.
+- **PROTON+** (orbiter): live, Shoonya, same fixes — its reconciliation gap
+  (#7) was the most severe defect found this session, now closed.
+- **ATOM+**: live, Shoonya via Penguin, SL-formula bug fixed (the headline
+  fix), reactive hedge-close + AtomState write-back confirmed working.
+- **HYDROGEN+**: cron-active, still paper-only by design (no env flip),
+  same fixes applied and tested, safely inert until deliberately gone live.
 10. **`AtomTrader`/`elements.py`'s hook infrastructure is unwired from
     ATOM's real live path.** `runner.py`'s `_open_live_leg` still calls
     `live_lifecycle.open_live_position` directly — confirmed zero references

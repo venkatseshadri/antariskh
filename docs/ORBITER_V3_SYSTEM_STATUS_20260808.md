@@ -52,6 +52,29 @@ session" comment does not describe what's actually live.
    cleanup) — see `antariksh@aee1420` for the full breakdown (stale
    signatures, date-drift fixtures, architecture drift, env/import fragility).
 
+6. **Reactive hedge-close now writes state back for NEUTRON+/PROTON+** (was
+   open issue #8 below) — `feed.py`'s handlers write a `reactively_closed`
+   marker onto the closed side's state; `monthly_ic_pilot_orbiter.py`'s
+   existing `resting_sl_fired_unreconciled` check and a NEW equivalent
+   check added to `proton_live.py`'s `_check_exit_orbiter` both finalize
+   cleanly (log event, null the side) instead of halting when the marker
+   is present. Commit `antariksh@36629ff`.
+7. **PROTON+'s orbiter exit path had NO broker-SL-fired reconciliation at
+   all** — found while implementing #6 above, a more severe gap than
+   Neutron's (which at least halted). A broker-fired short leg fell
+   through to the normal PT/SL price check, which would then try
+   `_orbiter_exit_side` (buy back an already-flat short) — a real order
+   the broker would reject, silently stranding the hedge with no halt, no
+   alert, retried and failing every subsequent tick forever. Fixed with
+   the same reconciliation pattern Neutron already had, plus idempotent
+   `legs_closed` pre-marking so a reactively-closed side's still-mandatory
+   `_orbiter_exit_side` call becomes a verified no-op. Commit `antariksh@36629ff`.
+8. **ATOM's `AtomState` write-back confirmed already automatic** — no new
+   code needed; `live_lifecycle.close_hedge_leg` already calls
+   `state.record_hedge_close_order` internally on a successful close. Added
+   a test locking this down through the reactive handler specifically
+   (`test_feed_atom_handler.py`).
+
 ## Already fixed, previously flagged as open (memory was stale)
 
 6. **Cash-vs-collateral margin segmentation** ([[neutron_plus_open_issues_20260729]]
@@ -69,24 +92,18 @@ session" comment does not describe what's actually live.
 
 ## Open issues — not fixed yet, reasoning for each
 
-8. **Reactive hedge-close doesn't write state back** (NEUTRON/PROTON). The
-   existing poll-based `resting_sl_fired_unreconciled` check halts on the
-   next tick regardless (it only checks short-leg qty, not the hedge), so
-   this doesn't strand anything — it just means a human still confirms-and-
-   clears a `HALT_STRANDED_LEGS` that's actually already flat, rather than
-   the reactive path clearing it automatically. Deferred because Neutron
-   and Proton persist position state in different shapes (plain JSON cycle
-   file vs `state["orbiter_position"]`) and NEUTRON+ has a real open
-   position — didn't want to guess at a live state-file write-back under
-   time pressure. Next step: per-tier, "read state file, call
-   `close_hedge_only`, write it back" — `_atom_sl_fired_handler` is the
-   template once ATOM's OWN write-back gets built (see #9).
-9. **ATOM's reactive handler doesn't write to AtomState either**, and
-   doesn't call `escalate_hedge_close`/`finalize_hedge_close` — only the
-   first, marketable close attempt is reactive. If that LIMIT-adjacent
-   marketable order somehow doesn't fill, nothing currently retries it
-   automatically; the existing poll-based `live_tsl_daemon`/`run_live_once`
-   path is the fallback, same as before this session's changes.
+8. **FIXED** — see #6 above. (Kept numbered here so cross-references from
+   earlier in this doc / other memory files still resolve.)
+9. **ATOM's reactive handler doesn't call `escalate_hedge_close`/
+   `finalize_hedge_close`** — only the first, marketable close attempt is
+   reactive. If that LIMIT-adjacent marketable order somehow doesn't fill,
+   nothing currently retries it automatically; the existing poll-based
+   `live_tsl_daemon`/`run_live_once` path is the fallback. Deliberately not
+   built further: `finalize_hedge_close` needs `short_fill_price`/`legs`/
+   `shift_realized_pnl` context this session didn't fully trace through
+   `AtomState`'s schema, and this is a PnL-accounting-accuracy gap, not a
+   position-safety one (the hedge itself closes reactively either way, via
+   #8/AtomState write-back, which IS confirmed working).
 10. **`AtomTrader`/`elements.py`'s hook infrastructure is unwired from
     ATOM's real live path.** `runner.py`'s `_open_live_leg` still calls
     `live_lifecycle.open_live_position` directly — confirmed zero references

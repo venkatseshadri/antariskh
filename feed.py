@@ -487,7 +487,64 @@ def _overnight_sl_fired_handler(tier: str, trader_cls_name: str):
         result = el.close_hedge_only(trader, side, context["qty"], ltp, f"{tier}_REACTIVE")
         log.info(f"{tier} reactive hedge-close: norenordno={norenordno} instrument={context.get('instrument')} side={context.get('side_name')} result={result}")
 
+        hedge_order = result.get("orders", {}).get("hedge", {})
+        if hedge_order.get("ok"):
+            _write_reactively_closed_marker(tier, context, {
+                "hedge_close_norenordno": hedge_order.get("norenordno"),
+                "hedge_close_ok": True,
+                "closed_at": datetime.now(timezone.utc).isoformat(),
+            })
+        else:
+            log.warning(f"{tier} reactive hedge-close: hedge order did not confirm ok, NOT marking state (norenordno={norenordno}, result={result}) — next poll tick will halt for a human, same as before this mechanism existed")
+
     return handler
+
+
+_NEUTRON_STATE_PATH_FMT = "/home/trading_ceo/antariksh/data/neutron/monthly_ic_pilot_orbiter_{instrument}_live_state.json"
+_PROTON_STATE_PATH = "/home/trading_ceo/antariksh/data/proton/proton_live_state.json"
+
+
+def _write_reactively_closed_marker(tier: str, context: dict, marker: dict) -> None:
+    """Marks the closed side in the tier's own state file with
+    `reactively_closed` — monthly_ic_pilot_orbiter.py's/proton_live.py's
+    poll-based reconciliation (2026-08-08) checks this before halting, and
+    finalizes cleanly instead when present. Two different state-file shapes
+    (Neutron: the file itself IS the cycle dict; Proton: the file has an
+    `orbiter_position` key wrapping the cycle) — both share the same
+    put/call side-dict shape underneath. Best-effort: a write failure here
+    just means the next poll tick halts for a human instead of finalizing
+    automatically, same as before this mechanism existed — never allowed
+    to affect the close order that already happened."""
+    try:
+        if tier == "NEUTRON":
+            path = Path(_NEUTRON_STATE_PATH_FMT.format(instrument=context["instrument"].lower()))
+            if not path.exists():
+                log.warning(f"NEUTRON reactive marker: state file not found ({path}), skipping write-back")
+                return
+            cycle = json.loads(path.read_text())
+            side = cycle.get(context["side_name"])
+            if side is None:
+                log.warning(f"NEUTRON reactive marker: side={context['side_name']} not found in state, skipping write-back")
+                return
+            side["reactively_closed"] = marker
+            path.write_text(json.dumps(cycle, indent=2, default=str))
+        elif tier == "PROTON":
+            path = Path(_PROTON_STATE_PATH)
+            if not path.exists():
+                log.warning(f"PROTON reactive marker: state file not found ({path}), skipping write-back")
+                return
+            state = json.loads(path.read_text())
+            pos = state.get("orbiter_position")
+            side = pos.get(context["side_name"]) if pos else None
+            if side is None:
+                log.warning(f"PROTON reactive marker: side={context['side_name']} not found in state, skipping write-back")
+                return
+            side["reactively_closed"] = marker
+            path.write_text(json.dumps(state, indent=2, default=str))
+        else:
+            log.warning(f"reactive marker: no state-file writer for tier={tier}")
+    except Exception as e:
+        log.warning(f"reactive marker write-back failed for tier={tier}: {e}")
 
 
 register_sl_fired_handler("NEUTRON", _overnight_sl_fired_handler("NEUTRON", "NeutronTrader"))

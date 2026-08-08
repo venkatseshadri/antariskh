@@ -100,6 +100,15 @@ def test_atom_handler_reads_fresh_ltp_and_places_marketable_close(monkeypatch, t
     # closing a BUY-entered hedge means a SELL close
     assert place_calls[0][1]["buy_or_sell"] == "S"
 
+    # AtomState write-back happens automatically inside
+    # live_lifecycle.close_hedge_leg itself (state.record_hedge_close_order),
+    # not something this handler needs to do separately -- verify it
+    # actually reached AtomState, not just placed an order.
+    state_path = tmp_path / "atom_state.sqlite"
+    state = AtomState(str(state_path))
+    ids = state.live_order_ids_for("pos1")
+    assert ids["hedge_close_norenordno"] == "HEDGE_CLOSE_1"
+
 
 def test_atom_handler_no_op_when_no_authenticated_session(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)

@@ -912,6 +912,47 @@ def _check_exit_orbiter(state: dict, today: date, now: datetime) -> dict | None:
         side = pos.get(side_name)
         if side is None:
             continue
+
+        # Reconciliation: did a resting SL already fire at the broker since
+        # the last tick? Added 2026-08-08 — this check never existed here
+        # (unlike monthly_ic_pilot_orbiter.py's resting_sl_fired_unreconciled,
+        # present since the 2026-08-06/07 incident). Without it, a
+        # broker-fired short leg would fall through to the normal PT/SL
+        # price-comparison logic below, which would then try to
+        # _orbiter_exit_side (buy back a short that's already flat) — a
+        # real order the broker would reject, leaving the hedge silently
+        # stranded with no halt, no alert, forever retried and failing
+        # every subsequent tick. If feed.py's WS-reactive handler
+        # (config/tracked_sl_registry.py) already closed the hedge, mark
+        # both legs pre-closed so the real _orbiter_exit_side call below
+        # (unavoidable — every exited side goes through it) becomes a
+        # verified no-op via its own already-tested idempotent skip logic,
+        # rather than bypassing that call entirely.
+        if LIVE_ENABLED and side.get("sl_order_ids", {}).get("short"):
+            short_tsym = side["legs"]["short"]["tsym"]
+            qty_at_broker = broker_position_qty(api, short_tsym)
+            if qty_at_broker is not None and qty_at_broker == 0:
+                reactive = side.get("reactively_closed")
+                if reactive:
+                    side.setdefault("legs_closed", {})
+                    side["legs_closed"]["short"] = "REACTIVE_SL_FIRE"
+                    side["legs_closed"]["hedge"] = reactive.get("hedge_close_norenordno") or "REACTIVE_SL_FIRE"
+                    exited.append({
+                        "side": side_name, "reason": "REACTIVE_SL_FIRE_FINALIZED",
+                        "pnl": None, "value": None, "pricing_source": "reactive",
+                    })
+                    continue
+                state["stranded_legs"] = {
+                    "cycle": pos, "reason": "resting_sl_fired_unreconciled", "side": side_name,
+                }
+                _save_state(state)
+                event = {
+                    "action": "HALT_STRANDED_LEGS", "index": index, "side": side_name,
+                    "stranded_legs": state["stranded_legs"],
+                }
+                _log_ledger(event)
+                return event
+
         structure = "bull_put_spread" if side["opt_type"] == "PE" else "bear_call_spread"
         entry_credit = side["entry_credit"]
         entry_short_ltp = side["entry_short_ltp"]

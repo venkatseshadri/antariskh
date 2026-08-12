@@ -708,7 +708,7 @@ def _try_enter(index: str, state: dict, today: date, now: datetime) -> dict | No
     sl_mult = atr_sl_multiplier(rv, med)
 
     required_margin = max(wing - credit, 0.0) * cfg["lot_size"] * MAX_LOTS
-    nucleus_ceiling, nucleus_reason = _nucleus_ceiling("T3_HYDROGEN")
+    nucleus_ceiling, nucleus_reason = _nucleus_ceiling("T2_PROTON")
     if nucleus_ceiling is None or required_margin > nucleus_ceiling:
         event = {
             "action": "REFUSE_ENTRY",
@@ -1377,7 +1377,7 @@ def _try_enter_orbiter(
     # premium collected and needlessly over-block valid entries).
     wing = abs(hedge_k - short_k)
     required_margin = max(wing - entry_credit, 0.0) * cfg["lot_size"] * MAX_LOTS
-    nucleus_ceiling, nucleus_reason = _nucleus_ceiling("T3_HYDROGEN")
+    nucleus_ceiling, nucleus_reason = _nucleus_ceiling("T2_PROTON")
     if nucleus_ceiling is not None and required_margin > nucleus_ceiling:
         return {
             "action": "REFUSE_ENTRY",

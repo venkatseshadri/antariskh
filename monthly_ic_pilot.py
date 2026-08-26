@@ -107,6 +107,13 @@ def combined_daily_closes() -> pd.Series:
 
 def _log_returns(closes: pd.Series, asof: date) -> pd.Series:
     s = closes[closes.index <= asof]
+    if not s.empty and s.index[-1] == date.today():
+        # today's row (if present) is _live_daily_closes()' still-forming
+        # intraday last-tick, not a settled close — excluding it here keeps
+        # the RV gate fixed once/day instead of drifting every cron tick.
+        # Spot-price lookups elsewhere (S0, _mark_open) still want the live
+        # tick, so this exclusion is scoped to returns/RV only.
+        s = s.iloc[:-1]
     return np.log(s / s.shift(1)).dropna()
 
 
@@ -124,6 +131,65 @@ def trailing_median_rv(closes: pd.Series, asof: date) -> float:
     if rv.empty:
         return float("nan")
     return float(rv.median())
+
+
+EWMA_LAMBDA = 0.94  # RiskMetrics decay. A/B-backtested 2026-08-14 vs the flat
+# 20d rolling window (see tests/scratch/neutron_vol_filter_ab_backtest.py):
+# same trade selection, same-or-better win rate (71.8% vs 70.9%) and P&L over
+# NEUTRON's 11yr history, holds up chronologically split — but decays each
+# day's return smoothly instead of a hard RV_WINDOW-day drop-off, so it
+# doesn't step when an old shock rolls out of a fixed window (live 2026-08-10
+# cliff: 20d RV dropped 0.113->0.087 in one session as a mid-July move exited
+# the box). NEUTRON+ only for now — HYDROGEN+ untouched, not yet validated
+# against its legging/morph structure.
+
+
+def ewma_rv(closes: pd.Series, asof: date, lam: float = EWMA_LAMBDA) -> float:
+    logret = _log_returns(closes, asof)
+    if len(logret) < RV_WINDOW:
+        return float("nan")
+    var = logret.pow(2).ewm(alpha=1 - lam, adjust=False).mean()
+    return float(var.iloc[-1] ** 0.5 * np.sqrt(252))
+
+
+def ewma_median_rv(closes: pd.Series, asof: date, lam: float = EWMA_LAMBDA) -> float:
+    logret = _log_returns(closes, asof)
+    if len(logret) < RV_WINDOW:
+        return float("nan")
+    var = logret.pow(2).ewm(alpha=1 - lam, adjust=False).mean()
+    ewma_series = (var.pow(0.5) * np.sqrt(252)).tail(RV_MEDIAN_LOOKBACK).dropna()
+    if ewma_series.empty:
+        return float("nan")
+    return float(ewma_series.median())
+
+
+INDIAVIX_LOG_PATH = Path(__file__).resolve().parent / "data" / "live" / "INDIAVIX_1min.log"
+
+
+def current_india_vix() -> float | None:
+    """Last India VIX close from the live 1-min feed log, or None if the
+    file's missing/short/unparseable. Same tail-read approach as
+    enrichers/instrument_enricher.py's _read_latest_close, duplicated here
+    (not imported) to avoid pulling in that module's broker/argparse
+    dependencies for one field."""
+    if not INDIAVIX_LOG_PATH.exists():
+        return None
+    try:
+        with open(INDIAVIX_LOG_PATH, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            if size < 20:
+                return None
+            f.seek(max(0, size - 200))
+            lines = f.read().decode("utf-8", errors="replace").strip().split("\n")
+            if not lines:
+                return None
+            parts = lines[-1].split("|")
+            if len(parts) >= 6:
+                return float(parts[5])
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def _load_state() -> dict:

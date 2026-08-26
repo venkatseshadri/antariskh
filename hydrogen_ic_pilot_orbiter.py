@@ -38,10 +38,10 @@ from config.token_resolver import resolve_weekly_expiry, TokenResolver
 from backtester import black_scholes_call, black_scholes_put
 from monthly_ic_pilot import (
     combined_daily_closes,
-    trailing_rv,
-    trailing_median_rv,
+    ewma_rv,
+    ewma_median_rv,
+    current_india_vix,
     fo_market_is_open,
-    _flattrade_session,
     _leg_ltp,
     check_account_margin,
     get_broker_session,
@@ -80,7 +80,7 @@ from orbiter_monthly import (
     orbiter_tp_check,
 )
 
-WING_STRIKES = 2
+WING_STRIKES = 3  # was 2 (100pt NIFTY); widened 2026-08-11 — balance vs NEUTRON+'s 4 (200pt)
 LIVE_ENABLED = os.environ.get("HYDROGEN_LIVE_TRADING") == "YES_REAL_MONEY"
 BROKER = os.environ.get("HYDROGEN_BROKER", "FLATTRADE").upper()
 NUCLEUS_TIER = "T3_HYDROGEN"
@@ -92,9 +92,15 @@ INSTRUMENT_PARAMS = {
     "SENSEX": {"step": 100, "lot": get_lot_size("SENSEX")},
 }
 
-_OPT_TYPE = {"bull_put_spread": "PE", "bear_call_spread": "CE"}
-_OTHER_STRUCTURE = {"bull_put_spread": "bear_call_spread", "bear_call_spread": "bull_put_spread"}
-_SIDE_FOR_STRUCTURE = {"bull_put_spread": "put", "bear_call_spread": "call"}
+from elements import _OPT_TYPE, _OTHER_STRUCTURE, _SIDE_FOR_STRUCTURE  # noqa: E402
+
+# Roll-in: added 2026-08-21, previously NEUTRON+-only (never wired into
+# HYDROGEN+ at all) -- same thresholds/mechanic, now via elements.py's
+# OptionsTrader.evaluate_leg_roll/roll_leg. See monthly_ic_pilot_orbiter.py's
+# own SHORT_LEG_ROLL_DECAY_PCT comment for the full reasoning (independent
+# per-leg decay, wing width allowed to float, Board decision 2026-08-01).
+SHORT_LEG_ROLL_DECAY_PCT = 0.60
+HEDGE_LEG_ROLL_DECAY_PCT = 0.50
 
 
 def resolve_next_week_expiry(instrument: str, now: datetime | None = None) -> date:
@@ -145,6 +151,47 @@ def _resolve_two_legs_weekly(
     return {"short": by_key.get((short_k, opt_type)), "hedge": by_key.get((hedge_k, opt_type))}
 
 
+def _resolve_one_leg_weekly(instrument: str, expiry: date, spot: float, strike: int, opt_type: str) -> dict | None:
+    """Single-leg counterpart of _resolve_two_legs_weekly, added 2026-08-21
+    for roll-in (mirrors monthly_ic_pilot_orbiter.py's _resolve_one_leg_monthly
+    — same shape, this file's own weekly NIFTY/SENSEX resolvers)."""
+    params = INSTRUMENT_PARAMS[instrument]
+    step = params["step"]
+    atm = round(spot / step) * step
+    atm_range = int(np.ceil(abs(atm - strike) / step)) + 1
+    tr = TokenResolver(
+        nifty_spot=spot if instrument == "NIFTY" else None,
+        sensex_spot=spot if instrument == "SENSEX" else None,
+    )
+    if instrument == "NIFTY":
+        rows = tr.resolve_weekly_nifty_for_expiry(expiry, atm_range=atm_range)
+    else:
+        rows = tr.resolve_weekly_sensex_for_expiry(expiry, atm_range=atm_range)
+    for row in rows:
+        if row["strike"] == strike and row["opt_type"] == opt_type:
+            return {kk: row[kk] for kk in ("exchange", "token", "tsym", "strike", "opt_type")}
+    return None
+
+
+def _strike_has_liquidity(api, exchange: str, token: str, max_spread_pct: float = 0.15) -> bool:
+    """Real bid/ask liquidity check, added 2026-08-21 alongside roll-in
+    (mirrors monthly_ic_pilot_orbiter.py's own check, added there 2026-08-05
+    after a real NEUTRON+ NIFTY strike sat as a resting order with zero
+    fills — sub-1% spread neighbors, this one at 56%). Fail closed on any
+    unreadable quote or a missing/zero bid or ask."""
+    try:
+        q = api.get_quotes(exchange, token)
+    except Exception:
+        return False
+    if not q or q.get("stat") != "Ok":
+        return False
+    bid = float(q.get("bp1") or 0)
+    ask = float(q.get("sp1") or 0)
+    if bid <= 0 or ask <= 0:
+        return False
+    return (ask - bid) / ask <= max_spread_pct
+
+
 def _side_value_bs(
     S: float, short_k: float, hedge_k: float, opt_type: str, T: float, sigma: float
 ) -> float:
@@ -159,7 +206,7 @@ def _side_value_bs(
 def _price_side(side: dict, S: float, T: float) -> tuple[float, str, dict | None]:
     legs = side.get("legs") or {}
     if legs.get("short") and legs.get("hedge"):
-        api = _flattrade_session()
+        api = get_broker_session(BROKER)
         if api is not None:
             short_ltp = _leg_ltp(api, legs["short"]["exchange"], legs["short"]["token"])
             hedge_ltp = _leg_ltp(api, legs["hedge"]["exchange"], legs["hedge"]["token"])
@@ -307,93 +354,105 @@ def _replace_resting_sl_live(api, side: dict, qty: int, new_trigger: float, rema
     return _get_trader(api).replace_resting_sl(side, qty, new_trigger, remarks_prefix)
 
 
-def _try_enter(instrument: str, closes, today: date, now: datetime) -> dict:
-    entry_rv = trailing_rv(closes, today)
-    median_rv = trailing_median_rv(closes, today)
-    vol_pass = bool(not np.isnan(entry_rv) and not np.isnan(median_rv) and entry_rv > median_rv)
+HYDROGEN_VOL_GATE_RATIO = 0.9  # 2026-08-17, mirrors NEUTRON_VOL_GATE_RATIO in
+# monthly_ic_pilot_orbiter.py (Board call, same day) — same strict
+# entry_rv>median_rv gate, same low-vol drought, same rationale. RV itself
+# switched to ewma_rv/ewma_median_rv 2026-08-26, matching NEUTRON+'s
+# 2026-08-14 migration (see monthly_ic_pilot.py EWMA_LAMBDA comment) — was
+# still on the flat 20d/126d window here, an unintentional divergence.
+
+NIFTY_VRP_RATIO = 1.1  # 2026-08-26: mirrors monthly_ic_pilot_orbiter.py's
+# NIFTY_VRP_RATIO — same VRP bypass (india_vix > entry_rv*1.1), same
+# backtest/caveats (see its comment), deployed to both tiers together since
+# both are single-lot only.
+
+
+def evaluate_entry_gates(instrument: str, closes, today: date, now: datetime) -> dict:
+    """All of _try_enter's gate/margin/flat checks, no order placement —
+    extracted 2026-08-15, same pattern/reason as monthly_ic_pilot_orbiter.py's
+    evaluate_entry_gates (see its docstring): lets nucleus_rotation.py ask
+    "would HYDROGEN+ enter right now" with zero risk of placing a real order,
+    single source of truth, no LOG() side effect here."""
+    entry_rv = ewma_rv(closes, today)
+    median_rv = ewma_median_rv(closes, today)
+    vol_pass = bool(not np.isnan(entry_rv) and not np.isnan(median_rv) and entry_rv > median_rv * HYDROGEN_VOL_GATE_RATIO)
+
+    vrp_bypass = False
+    if instrument == "NIFTY" and not vol_pass and not np.isnan(entry_rv):
+        iv = current_india_vix()
+        if iv is not None and iv / 100 > entry_rv * NIFTY_VRP_RATIO:
+            vrp_bypass = True
 
     if instrument == "SENSEX" and not vol_pass:
         # Paper-only: skip vol-filter for SENSEX (not enough history yet),
         # let ORBITER gates alone decide. Real-money would gate here.
         if np.isnan(entry_rv):
             entry_rv = 0.15
-    elif not vol_pass:
+    elif not vol_pass and not vrp_bypass:
         reason = (
             "insufficient_history"
             if (np.isnan(entry_rv) or np.isnan(median_rv))
             else "low_vol_regime"
         )
-        event = {
+        return {
             "instrument": instrument,
             "action": "SKIP",
             "reason": reason,
             "entry_rv": entry_rv,
             "median_rv": median_rv,
         }
-        LOG(event)
-        return event
-    if entry_rv <= median_rv:
-        event = {
+    if not vrp_bypass and entry_rv <= median_rv * HYDROGEN_VOL_GATE_RATIO:
+        return {
             "instrument": instrument,
             "action": "SKIP",
             "reason": "low_vol_regime",
             "entry_rv": entry_rv,
             "median_rv": median_rv,
         }
-        LOG(event)
-        return event
 
     row = _read_enriched_row(instrument, today)
     if row is None:
-        event = {"instrument": instrument, "action": "SKIP", "reason": "no_enriched_data"}
-        LOG(event)
-        return event
+        return {"instrument": instrument, "action": "SKIP", "reason": "no_enriched_data"}
+
+    stale_event = None
     if row.get("_stale_fallback"):
-        LOG(
-            {
-                "instrument": instrument,
-                "action": "STALE_ENRICHED_DATA",
-                "note": "using yesterday's enriched row — today's not yet available",
-            }
-        )
+        stale_event = {
+            "instrument": instrument,
+            "action": "STALE_ENRICHED_DATA",
+            "note": "using yesterday's enriched row — today's not yet available",
+        }
+
+    def _ret(d):
+        return {**d, "stale_event": stale_event}
 
     g1 = gate1_regime(row)
     g1 = gate1_tiger_override(row, g1, row.get("timestamp"))
     if not g1.passed:
-        event = {"instrument": instrument, "action": "SKIP", "reason": g1.reason, "gate": g1.gate}
-        LOG(event)
-        return event
+        return _ret({"instrument": instrument, "action": "SKIP", "reason": g1.reason, "gate": g1.gate})
 
     g3 = gate3_entry_abort(row)
     if not g3.passed:
-        event = {"instrument": instrument, "action": "SKIP", "reason": g3.reason, "gate": g3.gate}
-        LOG(event)
-        return event
+        return _ret({"instrument": instrument, "action": "SKIP", "reason": g3.reason, "gate": g3.gate})
 
     row = _with_monthly_bb(row, closes, today)
 
     if LIVE_ENABLED and not fo_market_is_open(now):
-        event = {"instrument": instrument, "action": "SKIP", "reason": "fo_market_not_open", "broker": BROKER}
-        LOG(event)
-        return event
+        return _ret({"instrument": instrument, "action": "SKIP", "reason": "fo_market_not_open", "broker": BROKER})
 
     api = get_broker_session(BROKER) if LIVE_ENABLED else None
+    cash_avail = None
     if LIVE_ENABLED:
         if api is None:
-            event = {"instrument": instrument, "action": "SKIP", "reason": "no_broker_session", "broker": BROKER}
-            LOG(event)
-            return event
+            return _ret({"instrument": instrument, "action": "SKIP", "reason": "no_broker_session", "broker": BROKER})
         margin_ok, avail_margin, cash_avail = check_account_margin(api, BROKER)
         if not margin_ok:
-            event = {
+            return _ret({
                 "instrument": instrument,
                 "action": "SKIP",
                 "reason": "margin_insufficient",
                 "avail_margin": avail_margin,
                 "broker": BROKER,
-            }
-            LOG(event)
-            return event
+            })
 
     expiry = resolve_next_week_expiry(instrument, now)
     S0 = float(closes[closes.index <= today].iloc[-1])
@@ -405,41 +464,35 @@ def _try_enter(instrument: str, closes, today: date, now: datetime) -> dict:
     if LIVE_ENABLED:
         legs = side["legs"]
         if not broker_confirms_flat(api, [legs["short"]["tsym"], legs["hedge"]["tsym"]]):
-            event = {
+            return _ret({
                 "instrument": instrument,
                 "action": "REFUSE_ENTRY",
                 "reason": "broker_position_check_failed_or_nonzero",
                 "broker": BROKER,
-            }
-            LOG(event)
-            return event
+            })
         if side.get("entry_leg_prices") is None:
-            event = {
+            return _ret({
                 "instrument": instrument,
                 "action": "REFUSE_ENTRY",
                 "reason": "no_real_quotes_for_live_order",
                 "broker": BROKER,
-            }
-            LOG(event)
-            return event
+            })
         shortfall = _hedge_cash_shortfall(
             side["entry_leg_prices"].get("hedge"), params["lot"] * MAX_LOTS, cash_avail
         )
         if shortfall is not None:
-            event = {
+            return _ret({
                 "instrument": instrument,
                 "action": "REFUSE_ENTRY",
                 "reason": "cash_insufficient_for_option_buy",
                 "broker": BROKER,
                 **shortfall,
-            }
-            LOG(event)
-            return event
+            })
         wing = abs(side["hedge_k"] - side["short_k"])
         required_margin = max(wing - side["entry_credit"], 0.0) * params["lot"] * MAX_LOTS
         ceiling, ceiling_reason = nucleus_ceiling(NUCLEUS_TIER)
         if ceiling is None or required_margin > ceiling:
-            event = {
+            return _ret({
                 "instrument": instrument,
                 "action": "REFUSE_ENTRY",
                 "reason": "nucleus_ceiling_check_failed",
@@ -447,9 +500,42 @@ def _try_enter(instrument: str, closes, today: date, now: datetime) -> dict:
                 "nucleus_ceiling": ceiling,
                 "nucleus_fail_reason": ceiling_reason,
                 "broker": BROKER,
-            }
-            LOG(event)
-            return event
+            })
+
+    return _ret({
+        "instrument": instrument,
+        "action": "ELIGIBLE",
+        "entry_rv": entry_rv,
+        "median_rv": median_rv,
+        "vrp_bypass": vrp_bypass,
+        "structure": structure,
+        "gate1": g1.reason,
+        "gate3": g3.reason,
+        "S0": S0,
+        "expiry": expiry,
+        "side": side,
+        "api": api,
+        "params": params,
+    })
+
+
+def _try_enter(instrument: str, closes, today: date, now: datetime) -> dict:
+    result = evaluate_entry_gates(instrument, closes, today, now)
+    stale_event = result.pop("stale_event", None)
+    if stale_event:
+        LOG(stale_event)
+    if result["action"] != "ELIGIBLE":
+        LOG(result)
+        return result
+
+    structure = result["structure"]
+    side = result["side"]
+    S0 = result["S0"]
+    expiry = result["expiry"]
+    entry_rv = result["entry_rv"]
+    median_rv = result["median_rv"]
+    api = result["api"]
+    params = result["params"]
 
     cycle = {
         "instrument": instrument,
@@ -469,8 +555,8 @@ def _try_enter(instrument: str, closes, today: date, now: datetime) -> dict:
         "entry_rv": entry_rv,
         "median_rv": median_rv,
         "structure": structure,
-        "gate1": g1.reason,
-        "gate3": g3.reason,
+        "gate1": result["gate1"],
+        "gate3": result["gate3"],
         "cycle": cycle,
         "dry_run": not LIVE_ENABLED,
     }
@@ -578,6 +664,14 @@ def _mark_open(instrument: str, cycle: dict, closes, today: date, now: datetime)
             reason = "PT"
         elif value >= sl_level:
             reason = "SL"
+        elif len(active_sides) == 2 and asymmetric_breakage_trigger(structure, side["short_k"], S):
+            # Morph collapse: short strike breached while running as a full
+            # condor -- close this (losing) side, leave the survivor alone.
+            # Mirrors monthly_ic_pilot_orbiter.py's fix -- see that file for
+            # the full note on why this was missing (label-only phase, no
+            # behavioral effect, since asymmetric_breakage_trigger existed).
+            reason = "ASYMMETRIC_BREAKAGE"
+            cycle["phase"] = "ASYMMETRIC_BREAKAGE"
         elif is_expiry_day:
             reason = "EXPIRY"
 
@@ -623,7 +717,15 @@ def _mark_open(instrument: str, cycle: dict, closes, today: date, now: datetime)
                     drop_pct = (entry_ltp - current_short_ltp) / entry_ltp
                     threshold = ORBITER_CFG["tsl.ratchet.premium_drop_pct"] / 100.0
                     if drop_pct >= threshold:
-                        side["dynamic_sl"] = min(side["dynamic_sl"], entry_ltp)
+                        # 2026-08-18: continuous trail, not a one-shot snap to breakeven --
+                        # this used to freeze dynamic_sl at entry_ltp forever once threshold
+                        # was first crossed, even as premium kept decaying further (real
+                        # incident: HYDROGEN+ call decayed ~59% while its SL sat pinned at
+                        # exact breakeven the whole way). Reuses the same threshold as the
+                        # ongoing trail distance -- no new number invented. Still min()-only,
+                        # never moves up. See orbiter_weekly.orbiter_tsl_ratchet's docstring.
+                        trailing_candidate = current_short_ltp * (1 + threshold)
+                        side["dynamic_sl"] = min(side["dynamic_sl"], entry_ltp, trailing_candidate)
                 if LIVE_ENABLED and side["dynamic_sl"] != old_sl and side.get("sl_order_ids", {}).get("short"):
                     replace_result = _replace_resting_sl_live(
                         api, side, cycle.get("lot_size", lot_size), side["dynamic_sl"],
@@ -658,6 +760,73 @@ def _mark_open(instrument: str, cycle: dict, closes, today: date, now: datetime)
                 if tp.triggered:
                     reason = tp.reason
 
+            # Roll-in: new for HYDROGEN+ 2026-08-21 (previously NEUTRON+-only)
+            # via elements.py's OptionsTrader.evaluate_leg_roll -- see
+            # monthly_ic_pilot_orbiter.py's own call site for the full
+            # reasoning, identical here bar the weekly resolver/NUCLEUS_TIER.
+            if reason is None and leg_prices is not None:
+                def _new_strike_for(old_leg, _instrument=instrument):
+                    step = INSTRUMENT_PARAMS[_instrument]["step"]
+                    return old_leg["strike"] + step if old_leg["opt_type"] == "PE" else old_leg["strike"] - step
+
+                def _resolve_new_leg(old_leg, opt_type, _instrument=instrument, _expiry=expiry, _S=S, _api=api):
+                    new_strike = _new_strike_for(old_leg)
+                    new_leg = _resolve_one_leg_weekly(_instrument, _expiry, _S, new_strike, opt_type)
+                    if new_leg is None:
+                        return None
+                    return {
+                        **new_leg,
+                        "_close_price": _leg_ltp(_api, old_leg["exchange"], old_leg["token"]),
+                        "_open_price": _leg_ltp(_api, new_leg["exchange"], new_leg["token"]),
+                    }
+
+                def _roll_margin_check(projected_wing, _value=value):
+                    ceiling, ceiling_reason = nucleus_ceiling(NUCLEUS_TIER)
+                    required_margin = max(projected_wing - _value, 0.0) * lot_size * MAX_LOTS
+                    if ceiling is None or required_margin > ceiling:
+                        return False, {
+                            "required_margin": required_margin, "nucleus_ceiling": ceiling,
+                            "nucleus_fail_reason": ceiling_reason, "broker": BROKER,
+                        }
+                    return True, {}
+
+                def _roll_cash_check(open_price, qty, _api=api):
+                    _, _, roll_cash_avail = check_account_margin(_api, BROKER)
+                    return _hedge_cash_shortfall(open_price, qty, roll_cash_avail)
+
+                _liquidity_check_fn = (
+                    (lambda nl, _api=api: _strike_has_liquidity(_api, nl["exchange"], nl["token"]))
+                    if instrument == "NIFTY" else None
+                )
+
+                roll_event = _get_trader(api).evaluate_leg_roll(
+                    side, leg_prices,
+                    {"short": SHORT_LEG_ROLL_DECAY_PCT, "hedge": HEDGE_LEG_ROLL_DECAY_PCT},
+                    compute_new_strike_fn=_new_strike_for,
+                    resolve_new_leg=_resolve_new_leg,
+                    margin_check_fn=_roll_margin_check,
+                    instrument=instrument, S=S, qty=cycle.get("lot_size", lot_size),
+                    cash_check_fn=_roll_cash_check, live_enabled=LIVE_ENABLED,
+                    # atr forced None — same reasoning as monthly_ic_pilot_orbiter.py's
+                    # own roll-in call site (index-point ATR, wrong unit for a
+                    # per-leg premium SL seed).
+                    atr=None, orbiter_initial_tsl_fn=orbiter_initial_tsl,
+                    remarks_prefix=f"HYDROGEN_{instrument}", liquidity_check_fn=_liquidity_check_fn,
+                )
+                if roll_event is not None:
+                    if roll_event["reason"] == "HALT_STRANDED_LEGS":
+                        return {
+                            "instrument": instrument,
+                            "action": "HALT_STRANDED_LEGS",
+                            "stranded_legs": {
+                                "cycle": cycle, "reason": "roll_open_failed", "side": side_name,
+                                "leg": roll_event["leg"], "old_strike": roll_event["old_strike"],
+                                "new_strike": roll_event["new_strike"], "roll_result": roll_event["roll_result"],
+                                "broker": roll_event["broker"],
+                            },
+                        }
+                    events.append({"side": side_name, **roll_event})
+
         if reason:
             event = {
                 "side": side_name,
@@ -687,75 +856,38 @@ def _mark_open(instrument: str, cycle: dict, closes, today: date, now: datetime)
         # later exits on its own (profitable PCR_DIVERGENCE, etc.) could
         # never get a fresh spread re-added. consolidation_trigger's own
         # PCR-flat + unbreached check is the real safety gate.
+        # MORPH_ADD centralized into elements.py's OptionsTrader.evaluate_morph_add
+        # 2026-08-21 (previously duplicated inline, identically, in this file
+        # and monthly_ic_pilot_orbiter.py). Outer row/active_sides gate kept
+        # here (not just inside evaluate_morph_add) because it also scopes
+        # the asymmetric_breakage_trigger fallback below.
         if row is not None and len(active_sides) == 1:
-            if consolidation_trigger(row, structure, side["short_k"], S):
-                other_structure = _OTHER_STRUCTURE[structure]
-                other_side_name = _SIDE_FOR_STRUCTURE[other_structure]
-                new_side = _open_side(
-                    instrument, other_structure, _with_monthly_bb(row, closes, today), S, expiry, side["sigma"], today
+            def _build_morph_side(other_structure, _row=row, _S=S):
+                return _open_side(
+                    instrument, other_structure, _with_monthly_bb(_row, closes, today), _S, expiry, side["sigma"], today
                 )
-                if LIVE_ENABLED:
-                    cash_shortfall = None
-                    if new_side.get("entry_leg_prices") is not None:
-                        _, _, morph_cash_avail = check_account_margin(api, BROKER)
-                        cash_shortfall = _hedge_cash_shortfall(
-                            new_side["entry_leg_prices"].get("hedge"),
-                            cycle.get("lot_size", lot_size),
-                            morph_cash_avail,
-                        )
-                    if new_side.get("entry_leg_prices") is None:
-                        events.append(
-                            {
-                                "side": other_side_name,
-                                "reason": "MORPH_ADD_SKIPPED_NO_QUOTES",
-                                "structure": other_structure,
-                            }
-                        )
-                    elif cash_shortfall is not None:
-                        events.append(
-                            {
-                                "side": other_side_name,
-                                "reason": "MORPH_ADD_SKIPPED_CASH_INSUFFICIENT",
-                                "structure": other_structure,
-                                **cash_shortfall,
-                            }
-                        )
-                    else:
-                        qty = cycle.get("lot_size", lot_size)
-                        enter_result = _enter_side_live(
-                            api, new_side, qty, remarks_prefix=f"HYDROGEN_{instrument}_MORPH"
-                        )
-                        if enter_result["stage"].startswith("complete"):
-                            sl_ordno = enter_result.get("sl_orders", {}).get("short", {}).get("norenordno")
-                            new_side["sl_order_ids"] = {"short": sl_ordno}
-                            register_reactive_hedge_close("HYDROGEN", instrument, other_side_name, new_side, qty, sl_ordno)
-                            cycle[other_side_name] = new_side
-                            cycle["phase"] = "CONSOLIDATION"
-                            events.append(
-                                {
-                                    "side": other_side_name,
-                                    "reason": "MORPH_ADD",
-                                    "structure": other_structure,
-                                    "enter_result": enter_result,
-                                    "broker": BROKER,
-                                }
-                            )
-                        else:
-                            events.append(
-                                {
-                                    "side": other_side_name,
-                                    "reason": "MORPH_ADD_FAILED",
-                                    "structure": other_structure,
-                                    "enter_result": enter_result,
-                                    "broker": BROKER,
-                                }
-                            )
-                else:
+
+            def _morph_cash_check(hedge_price, qty, cash_avail):
+                return _hedge_cash_shortfall(hedge_price, qty, cash_avail)
+
+            morph_event = _get_trader(api).evaluate_morph_add(
+                active_sides, structure, side["short_k"], row, S,
+                build_new_side_fn=_build_morph_side, qty=cycle.get("lot_size", lot_size),
+                remarks_prefix=f"HYDROGEN_{instrument}", live_enabled=LIVE_ENABLED,
+                cash_check_fn=_morph_cash_check,
+            )
+            if morph_event is not None:
+                other_side_name = morph_event["side"]
+                if morph_event["reason"] == "MORPH_ADD":
+                    new_side = morph_event["new_side"]
                     cycle[other_side_name] = new_side
                     cycle["phase"] = "CONSOLIDATION"
-                    events.append(
-                        {"side": other_side_name, "reason": "MORPH_ADD", "structure": other_structure}
-                    )
+                    if LIVE_ENABLED:
+                        register_reactive_hedge_close(
+                            "HYDROGEN", instrument, other_side_name, new_side,
+                            cycle.get("lot_size", lot_size), morph_event.get("sl_ordno"),
+                        )
+                events.append({**morph_event, "side": other_side_name})
             elif asymmetric_breakage_trigger(structure, side["short_k"], S):
                 cycle["phase"] = "ASYMMETRIC_BREAKAGE"
 
@@ -776,9 +908,63 @@ def _mark_open(instrument: str, cycle: dict, closes, today: date, now: datetime)
     }
 
 
+def _extra_structure_state_path() -> Path:
+    return Path(__file__).resolve().parent / "data" / "hydrogen" / "nucleus_rotation_hydrogen_extra_state.json"
+
+
+def _extra_structure_ledger_path() -> Path:
+    return Path(__file__).resolve().parent / "logs" / "hydrogen" / "nucleus_rotation_hydrogen_extra.jsonl"
+
+
+def _check_extra_rotation_structure(closes, today: date, now: datetime):
+    """NUCLEUS ROTATION's extra IC structure (nucleus_rotation.py, built
+    2026-08-15) — sized off NEUTRON+'s idle ceiling, entered independently
+    of HYDROGEN's own real position. Monitored here at HYDROGEN's own 15-min
+    cadence, not nucleus_rotation.py's hourly rotation-decision cadence — an
+    open real position can't sit unwatched for up to an hour. Own state/
+    ledger (never touches HYDROGEN's own cycle/STATE/SAVE/LOG above). No-op
+    if no extra structure is currently open."""
+    path = _extra_structure_state_path()
+    if not path.exists():
+        return
+    raw = path.read_text()
+    if not raw.strip():
+        return
+    cycle = json.loads(raw)
+    if cycle is None:
+        return
+
+    ledger_path = _extra_structure_ledger_path()
+
+    def _extra_log(event: dict):
+        ledger_path.parent.mkdir(parents=True, exist_ok=True)
+        event = {"ts": datetime.now().isoformat(), **event}
+        with open(ledger_path, "a") as f:
+            f.write(json.dumps(event, default=str) + "\n")
+
+    global LOG
+    _real_log = LOG
+    LOG = _extra_log
+    try:
+        result = _mark_open("NIFTY", cycle, closes, today, now)
+    finally:
+        LOG = _real_log
+
+    if result["action"] == "EXIT":
+        path.write_text(json.dumps(None))
+    elif result["action"] not in ("SKIP_TICK", "HALT_STRANDED_LEGS"):
+        path.write_text(json.dumps(cycle, indent=2, default=str))
+
+
 def run_daily(instrument: str, now: datetime = None) -> dict:
     now = now or datetime.now()
     today = now.date()
+
+    if instrument == "NIFTY":
+        closes = combined_daily_closes()
+        _check_extra_rotation_structure(closes, today, now)
+    else:
+        closes = combined_daily_closes_sensex()
 
     cycle = STATE()
     if isinstance(cycle, dict) and cycle.get("stranded_legs"):
@@ -789,11 +975,6 @@ def run_daily(instrument: str, now: datetime = None) -> dict:
         }
         LOG(result)
         return result
-
-    if instrument == "NIFTY":
-        closes = combined_daily_closes()
-    else:
-        closes = combined_daily_closes_sensex()
 
     if cycle is not None:
         result = _mark_open(instrument, cycle, closes, today, now)

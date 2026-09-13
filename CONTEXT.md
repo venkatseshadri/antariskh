@@ -1,24 +1,24 @@
-# SESSION CONTEXT — Updated 2026-07-15 20:32
+# SESSION CONTEXT — Updated 2026-09-13 23:39
 
 Project: Antariksh — CrewAI options trading desk (NIFTY Iron Butterfly)
-Branch: `feat/ouroboros-lld-gap` | Live data: VIX=13.26, NIFTY=24073.45, Regime=SIDEWAYS
+Branch: `feat/ouroboros-lld-gap` | Live data: VIX=12.25, NIFTY=23435.1, Regime=SIDEWAYS
 
 ## Locations
 ```
-/home/trading_ceo/antariksh/              ← Antariksh
-/home/trading_ceo/python-trader/varaha/   ← Varaha (DuckDB capture)
-/home/trading_ceo/python-trader/Shoonya_oAuthAPI-py/  ← Shoonya API
+/home/trading_ceo/projects/antariksh/              ← Antariksh
+/home/trading_ceo/projects/varaha/   ← Varaha (DuckDB capture)
+/home/trading_ceo/projects/python-trader/Shoonya_oAuthAPI-py/  ← Shoonya API
 ```
 GitHub: `github.com/venkatseshadri/antariskh`
 
 ## Last Built
-Built NUCLEUS capital-orchestration layer: dynamic tier ceilings (T1 ATOM/T3 HYDROGEN real, T2 PROTON/T4 NEUTRON simulated) swept off live Shoonya margin, wired into ATOM's risk gate + HYDROGEN's entry gate
+refactor: split entry_tools.py (2707L) into tools/entry/ submodules with backward-compatible facade, fixed T22 holiday fixture
 
 ## Priority Queue
-Watch first live NUCLEUS cron cycles; HYDROGEN's own check_account_margin() has the same collat/col field-name bug nucleus.py just fixed — flagged, not fixed (out of scope, DRY_RUN today)
+next monolith: pa_tools.py (1622L) or trading_desk.py (1928L)
 
 ## What's Where (read on demand)
-  `trading_desk.py` (1928 lines)
+  `trading_desk.py` (231 lines)
   `tests/test_integration_end_to_end.py` (263 lines)
   `ARCHITECTURE.md` (698 lines)
   `GAPS_AND_ROADMAP.md` (209 lines)
@@ -31,7 +31,7 @@ Watch first live NUCLEUS cron cycles; HYDROGEN's own check_account_margin() has 
 
 ## Verify State
 ```bash
-cd /home/trading_ceo/antariksh
+cd /home/trading_ceo/projects/antariksh
 git log --oneline -3
 python3 tests/test_integration_end_to_end.py   # integration suite
 python3 trading_desk.py --test-triggers        # 4 trigger tests
@@ -40,9 +40,9 @@ python3 -c "import os; os.environ.pop('ANTARIKSH_MOCK_MODE',''); from trading_de
 
 ## Recent Commits
 ```
-5c876bc fix: scrip_master was never refreshed + built from fake demo data (T25)
-a0edb4a Suppress PENGUIN health report on weekends/holidays
-6bc1eae Fix structure_type forcing HH/LL on genuinely ambiguous bars
-4b7f047 Fix SuperTrend consensus tie-break + VWAP always-None for NIFTY/SENSEX
-cc91353 fix: broker token refresh timing out — bump login subprocess timeout 120s→300s
+e83d412 refactor: split tools/entry_tools.py into tools/entry/ submodules
+1c4f349 feat: NIFTY VRP bypass on vol gate + EWMA RV for Hydrogen
+4b39953 fix: PROTON+ nucleus margin check read HYDROGEN's ceiling, not its own
+90662ec docs: Hydrogen fix + Monday-readiness summary
+76cfdc0 feat: HYDROGEN+ gets the same reconciliation fix as Neutron/Proton
 ```

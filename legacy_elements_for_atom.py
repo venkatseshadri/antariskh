@@ -657,7 +657,7 @@ class IntradayOptionsTrader(OptionsTrader):
     real code (`broker_live.py`'s `product_type=INTRADAY` — Shoonya's "I",
     forced same-day square-off) — was an unverified assumption before that.
     Real subclass now exists: `AtomTrader` in ATOM's own repo
-    (`/home/trading_ceo/atom/src/atom/elements.py`), a genuine cross-repo
+    (`/home/trading_ceo/projects/atom/src/atom/elements.py`), a genuine cross-repo
     child class (not a parallel reimplementation) — see that file's module
     docstring for exactly what's inherited unchanged (`enter_side`'s
     hedge→short→SL sequencing, `verify_real_entry`/`verify_positions`),

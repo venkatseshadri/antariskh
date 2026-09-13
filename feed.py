@@ -39,7 +39,7 @@ logging.basicConfig(
 log = logging.getLogger("feed")
 
 # ── Shoonya API path ─────────────────────────────────────────────────────────
-SHOONYA_DIR = Path("/home/trading_ceo/python-trader/Shoonya_oAuthAPI-py")
+SHOONYA_DIR = Path("/home/trading_ceo/projects/python-trader/Shoonya_oAuthAPI-py")
 sys.path.insert(0, str(SHOONYA_DIR))
 # trading_ceo has an older NorenRestApiPy without injectOAuthHeader.
 # Root's site-packages has the correct version.
@@ -371,7 +371,9 @@ def _react_to_tracked_sl_fire(msg: dict) -> None:
             return  # not tracked, or already reacted (duplicate WS message)
         handler = _TIER_SL_FIRED_HANDLERS.get(claimed["tier"])
         if handler is None:
-            log.warning(f"No SL-fired handler registered for tier={claimed['tier']} (norenordno={norenordno})")
+            log.warning(
+                f"No SL-fired handler registered for tier={claimed['tier']} (norenordno={norenordno})"
+            )
             return
         handler(norenordno, msg, claimed["context"])
     except Exception as e:
@@ -379,8 +381,8 @@ def _react_to_tracked_sl_fire(msg: dict) -> None:
 
 
 _ATOM_STATE_PATH = {
-    "NIFTY": "/home/trading_ceo/atom/data/atom_state.sqlite",
-    "SENSEX": "/home/trading_ceo/atom/data/atom_state_sensex.sqlite",
+    "NIFTY": "/home/trading_ceo/projects/atom/data/atom_state.sqlite",
+    "SENSEX": "/home/trading_ceo/projects/atom/data/atom_state_sensex.sqlite",
 }
 
 
@@ -399,11 +401,14 @@ def _atom_sl_fired_handler(norenordno: str, msg: dict, context: dict) -> None:
     one reaction (caught by _react_to_tracked_sl_fire's own try/except),
     never feed.py's own startup or any other instrument's data flow."""
     if _api is None:
-        log.warning(f"ATOM SL-fired handler: no authenticated session yet, skipping norenordno={norenordno}")
+        log.warning(
+            f"ATOM SL-fired handler: no authenticated session yet, skipping norenordno={norenordno}"
+        )
         return
     import sqlite3
     import sys
-    sys.path.insert(0, "/home/trading_ceo/atom/src")
+
+    sys.path.insert(0, "/home/trading_ceo/projects/atom/src")
     from atom.elements import AtomTrader
     from atom.atom_state import AtomState
     from atom.order_updates_reader import OrderUpdatesReader
@@ -428,14 +433,23 @@ def _atom_sl_fired_handler(norenordno: str, msg: dict, context: dict) -> None:
         conn.close()
     ltp = row[0] if row and row[0] else None
     if not ltp:
-        log.warning(f"ATOM SL-fired handler: no captured ltp for hedge tsym={context.get('hedge_tsym')}, skipping close (norenordno={norenordno})")
+        log.warning(
+            f"ATOM SL-fired handler: no captured ltp for hedge tsym={context.get('hedge_tsym')}, skipping close (norenordno={norenordno})"
+        )
         return
 
     result = trader.close_hedge_leg(
-        state, context["position_ts"], context["exchange"],
-        context["hedge_action"], context["qty"], limit_price=None, ltp=ltp,
+        state,
+        context["position_ts"],
+        context["exchange"],
+        context["hedge_action"],
+        context["qty"],
+        limit_price=None,
+        ltp=ltp,
     )
-    log.info(f"ATOM reactive hedge-close: norenordno={norenordno} position_ts={context['position_ts']} result={result}")
+    log.info(
+        f"ATOM reactive hedge-close: norenordno={norenordno} position_ts={context['position_ts']} result={result}"
+    )
 
 
 register_sl_fired_handler("ATOM", _atom_sl_fired_handler)
@@ -456,9 +470,12 @@ def _overnight_sl_fired_handler(tier: str, trader_cls_name: str):
     not eliminating the halt-for-human step. Writing state back safely is
     deliberately deferred — HALT_STRANDED_LEGS finding an already-flat
     position is a fast human confirm-and-clear, not a live-order risk."""
+
     def handler(norenordno: str, msg: dict, context: dict) -> None:
         if _api is None:
-            log.warning(f"{tier} SL-fired handler: no authenticated session yet, skipping norenordno={norenordno}")
+            log.warning(
+                f"{tier} SL-fired handler: no authenticated session yet, skipping norenordno={norenordno}"
+            )
             return
         import sqlite3
         import elements as el
@@ -477,31 +494,58 @@ def _overnight_sl_fired_handler(tier: str, trader_cls_name: str):
             conn.close()
         ltp = row[0] if row and row[0] else None
         if not ltp:
-            log.warning(f"{tier} SL-fired handler: no captured ltp for hedge tsym={context.get('hedge_tsym')}, skipping close (norenordno={norenordno})")
+            log.warning(
+                f"{tier} SL-fired handler: no captured ltp for hedge tsym={context.get('hedge_tsym')}, skipping close (norenordno={norenordno})"
+            )
             return
 
-        side = {"legs": {
-            "hedge": {"exchange": context["exchange"], "tsym": context["hedge_tsym"], "token": None},
-            "short": {"exchange": context["exchange"], "tsym": None, "token": None},
-        }}
+        side = {
+            "legs": {
+                "hedge": {
+                    "exchange": context["exchange"],
+                    "tsym": context["hedge_tsym"],
+                    "token": None,
+                },
+                "short": {"exchange": context["exchange"], "tsym": None, "token": None},
+            }
+        }
         result = el.close_hedge_only(trader, side, context["qty"], ltp, f"{tier}_REACTIVE")
-        log.info(f"{tier} reactive hedge-close: norenordno={norenordno} instrument={context.get('instrument')} side={context.get('side_name')} result={result}")
+        log.info(
+            f"{tier} reactive hedge-close: norenordno={norenordno} instrument={context.get('instrument')} side={context.get('side_name')} result={result}"
+        )
 
-        hedge_order = result.get("orders", {}).get("hedge", {})
-        if hedge_order.get("ok"):
-            _write_reactively_closed_marker(tier, context, {
-                "hedge_close_norenordno": hedge_order.get("norenordno"),
-                "hedge_close_ok": True,
-                "closed_at": datetime.now(timezone.utc).isoformat(),
-            })
+        hedge_order = result.get("orders", {}).get("hedge")
+        is_acc = False
+        noren = None
+        if hedge_order:
+            if isinstance(hedge_order, dict):
+                is_acc = hedge_order.get("is_api_accepted", False)
+                noren = hedge_order.get("norenordno")
+            else:
+                is_acc = getattr(hedge_order, "is_api_accepted", False)
+                noren = getattr(hedge_order, "broker_order_id", None)
+
+        if is_acc:
+            _write_reactively_closed_marker(
+                tier,
+                context,
+                {
+                    "hedge_close_norenordno": noren,
+                    "hedge_close_ok": True,
+                    "closed_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )
         else:
-            log.warning(f"{tier} reactive hedge-close: hedge order did not confirm ok, NOT marking state (norenordno={norenordno}, result={result}) — next poll tick will halt for a human, same as before this mechanism existed")
+            log.warning(
+                f"{tier} reactive hedge-close: hedge order did not confirm ok, NOT marking state (norenordno={norenordno}, result={result}) — next poll tick will halt for a human, same as before this mechanism existed"
+            )
 
     return handler
 
 
-_NEUTRON_STATE_PATH_FMT = "/home/trading_ceo/antariksh/data/neutron/monthly_ic_pilot_orbiter_{instrument}_live_state.json"
-_PROTON_STATE_PATH = "/home/trading_ceo/antariksh/data/proton/proton_live_state.json"
+_NEUTRON_STATE_PATH_FMT = "/home/trading_ceo/projects/neutron/data/neutron/monthly_neutron_{instrument}_live_state.json"  # renamed/relocated 2026-09-02, see docs/neutron_oop_refactor.md
+_PROTON_STATE_PATH = "/home/trading_ceo/projects/antariksh/data/proton/proton_live_state.json"
+_HYDROGEN_STATE_PATH_FMT = "/home/trading_ceo/projects/antariksh/data/hydrogen/hydrogen_ic_pilot_orbiter_{instrument}_live_state.json"
 
 
 def _write_reactively_closed_marker(tier: str, context: dict, marker: dict) -> None:
@@ -519,28 +563,52 @@ def _write_reactively_closed_marker(tier: str, context: dict, marker: dict) -> N
         if tier == "NEUTRON":
             path = Path(_NEUTRON_STATE_PATH_FMT.format(instrument=context["instrument"].lower()))
             if not path.exists():
-                log.warning(f"NEUTRON reactive marker: state file not found ({path}), skipping write-back")
+                log.warning(
+                    f"NEUTRON reactive marker: state file not found ({path}), skipping write-back"
+                )
                 return
             cycle = json.loads(path.read_text())
             side = cycle.get(context["side_name"])
             if side is None:
-                log.warning(f"NEUTRON reactive marker: side={context['side_name']} not found in state, skipping write-back")
+                log.warning(
+                    f"NEUTRON reactive marker: side={context['side_name']} not found in state, skipping write-back"
+                )
                 return
             side["reactively_closed"] = marker
             path.write_text(json.dumps(cycle, indent=2, default=str))
         elif tier == "PROTON":
             path = Path(_PROTON_STATE_PATH)
             if not path.exists():
-                log.warning(f"PROTON reactive marker: state file not found ({path}), skipping write-back")
+                log.warning(
+                    f"PROTON reactive marker: state file not found ({path}), skipping write-back"
+                )
                 return
             state = json.loads(path.read_text())
             pos = state.get("orbiter_position")
             side = pos.get(context["side_name"]) if pos else None
             if side is None:
-                log.warning(f"PROTON reactive marker: side={context['side_name']} not found in state, skipping write-back")
+                log.warning(
+                    f"PROTON reactive marker: side={context['side_name']} not found in state, skipping write-back"
+                )
                 return
             side["reactively_closed"] = marker
             path.write_text(json.dumps(state, indent=2, default=str))
+        elif tier == "HYDROGEN":
+            path = Path(_HYDROGEN_STATE_PATH_FMT.format(instrument=context["instrument"].lower()))
+            if not path.exists():
+                log.warning(
+                    f"HYDROGEN reactive marker: state file not found ({path}), skipping write-back"
+                )
+                return
+            cycle = json.loads(path.read_text())
+            side = cycle.get(context["side_name"])
+            if side is None:
+                log.warning(
+                    f"HYDROGEN reactive marker: side={context['side_name']} not found in state, skipping write-back"
+                )
+                return
+            side["reactively_closed"] = marker
+            path.write_text(json.dumps(cycle, indent=2, default=str))
         else:
             log.warning(f"reactive marker: no state-file writer for tier={tier}")
     except Exception as e:
@@ -549,6 +617,7 @@ def _write_reactively_closed_marker(tier: str, context: dict, marker: dict) -> N
 
 register_sl_fired_handler("NEUTRON", _overnight_sl_fired_handler("NEUTRON", "NeutronTrader"))
 register_sl_fired_handler("PROTON", _overnight_sl_fired_handler("PROTON", "ProtonTrader"))
+register_sl_fired_handler("HYDROGEN", _overnight_sl_fired_handler("HYDROGEN", "HydrogenTrader"))
 
 
 def _persist_bar_and_options(completed: dict):
@@ -859,8 +928,12 @@ def main():
     _api = api
 
     def _authenticate(fresh_creds: dict) -> None:
-        api.injectOAuthHeader(fresh_creds["Access_token"], fresh_creds["UID"], fresh_creds["Account_ID"])
-        api.set_credentials(fresh_creds["Access_token"], fresh_creds["UID"], fresh_creds["Account_ID"])
+        api.injectOAuthHeader(
+            fresh_creds["Access_token"], fresh_creds["UID"], fresh_creds["Account_ID"]
+        )
+        api.set_credentials(
+            fresh_creds["Access_token"], fresh_creds["UID"], fresh_creds["Account_ID"]
+        )
 
     _authenticate(creds)
     log.info("Shoonya authenticated")
@@ -1012,7 +1085,7 @@ def main():
         # this: a `continue` from inside the retry branches skipped the
         # backoff entirely, so failures could repeat as fast as the broker
         # would respond — which is what let the recursion depth climb.
-        backoff = min(5 * (2 ** consecutive_failures), 60)
+        backoff = min(5 * (2**consecutive_failures), 60)
         log.info(f"Reconnecting in {backoff}s...")
         time.sleep(backoff)
 

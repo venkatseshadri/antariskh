@@ -11,7 +11,7 @@ from datetime import date, datetime
 import pandas as pd
 import pytest
 
-import monthly_ic_pilot_orbiter as mio
+import neutron.archive.monthly_ic_pilot_orbiter as mio
 
 
 def _closes():

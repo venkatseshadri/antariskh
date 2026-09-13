@@ -12,7 +12,7 @@ Tests:
   4. State Transitions: ACTION → MAINTENANCE after handoff
 
 Run:
-    cd /home/trading_ceo/antariksh
+    cd /home/trading_ceo/projects/antariksh
     python3 tests/test_integration_end_to_end.py
 
 Expectation: Output ends with "SUCCESS: Risk Agent correctly cancelled SL orders after TP hit."

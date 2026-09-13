@@ -10,7 +10,7 @@ _isolate_db docstring for that incident)."""
 import sqlite3
 import sys
 
-sys.path.insert(0, "/home/trading_ceo/atom/src")
+sys.path.insert(0, "/home/trading_ceo/projects/atom/src")
 
 import config.sqlite_schema as schema  # noqa: E402
 import feed  # noqa: E402

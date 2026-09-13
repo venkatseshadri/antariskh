@@ -1,10 +1,10 @@
 #!/bin/bash
 # Run all 32 scenarios, generate SCENARIO_TEST_RESULTS.md
 set -u
-cd /home/trading_ceo/antariksh
+cd /home/trading_ceo/projects/antariksh
 
 export ANTARIKSH_MOCK_MODE=1
-export PYTHONPATH="/home/trading_ceo/antariksh:$PYTHONPATH"
+export PYTHONPATH="/home/trading_ceo/projects/antariksh:$PYTHONPATH"
 
 python3 -m pytest tests/test_scenarios.py \
     --tb=short \

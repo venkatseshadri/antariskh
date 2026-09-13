@@ -1,0 +1,460 @@
+"""Logic tests for the generalized 3-way NUCLEUS ROTATION router
+(nucleus_rotation.py, generalized 2026-08-19 from the original NEUTRON-only
+version). Pure orchestration/state-machine tests — every per-tier blocked/
+target-eligible/rotate-in/rotate-out function is monkeypatched with a fake,
+so nothing here touches a broker, the network, or any real state/ledger
+file. This is the pre-crontab gate item #1 from the go-live checklist
+(chat, 2026-08-19); paper-mode market-hours rehearsal and the broker-facing
+legs are separate, out of scope for this file.
+"""
+import json
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+import nucleus_rotation as nr
+import nucleus
+
+
+@pytest.fixture(autouse=True)
+def _isolate_state(tmp_path, monkeypatch):
+    monkeypatch.setattr(nr, "STATE_PATH", tmp_path / "nucleus_rotation_state.json")
+    monkeypatch.setattr(nucleus, "ROTATION_STATE_PATH", tmp_path / "nucleus_rotation_state.json")
+
+
+def _blocked_map(**overrides):
+    base = {"T1_ATOM": False, "T3_HYDROGEN": False, "T4_NEUTRON": False}
+    base.update(overrides)
+    return lambda tier, now: (base[tier], {})
+
+
+def _eligible_map(**overrides):
+    base = {"T1_ATOM": True, "T3_HYDROGEN": True, "T4_NEUTRON": True}
+    base.update(overrides)
+    return lambda tier, now: (base[tier], {})
+
+
+def _stub_ceiling(monkeypatch, value=100000.0, reason=None):
+    monkeypatch.setattr(nr.neutron, "nucleus_ceiling", lambda tier: (value, reason))
+
+
+def _stub_rotate_in(monkeypatch, calls, atom_ok=True, hydrogen_ok=True, neutron_ok=True):
+    def fake_atom(source, amount, now, state):
+        calls.append(("IN_ATOM", source, amount))
+        state[source] = {"active": True, "target_tier": "T1_ATOM", "amount_inr": amount,
+                          "opened_at": now.isoformat(), "last_decision_ts": now.isoformat()}
+        nr._save_state(state)
+
+    def fake_hydrogen(source, now, state):
+        calls.append(("IN_HYDROGEN", source))
+        if not hydrogen_ok:
+            return False
+        state[source] = {"active": True, "target_tier": "T3_HYDROGEN", "amount_inr": None,
+                          "opened_at": now.isoformat(), "last_decision_ts": now.isoformat()}
+        nr._save_state(state)
+        return True
+
+    def fake_neutron(source, now, state):
+        calls.append(("IN_NEUTRON", source))
+        if not neutron_ok:
+            return False
+        state[source] = {"active": True, "target_tier": "T4_NEUTRON", "amount_inr": None,
+                          "opened_at": now.isoformat(), "last_decision_ts": now.isoformat()}
+        nr._save_state(state)
+        return True
+
+    monkeypatch.setattr(nr, "_rotate_into_atom", fake_atom)
+    monkeypatch.setattr(nr, "_ROTATE_IN", {"T1_ATOM": None, "T3_HYDROGEN": fake_hydrogen, "T4_NEUTRON": fake_neutron})
+    if not atom_ok:
+        # ATOM leg has no "failure" mode in the real code (ceiling-only, always
+        # succeeds once eligible) — model that by never selecting it as eligible
+        # in the test's target map instead of faking a failure here.
+        pass
+
+
+# ---- precedence / target selection ----------------------------------------
+
+
+def test_precedence_prefers_atom_then_hydrogen_then_neutron(monkeypatch):
+    """NEUTRON blocked, everyone else eligible -> must route to ATOM first,
+    not HYDROGEN, matching the fixed precedence."""
+    calls = []
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map(T4_NEUTRON=True))
+    monkeypatch.setattr(nr, "_is_target_eligible", _eligible_map())
+    _stub_ceiling(monkeypatch)
+    _stub_rotate_in(monkeypatch, calls)
+
+    result = nr.route_margin(datetime.now())
+
+    assert result["T4_NEUTRON"]["action"] == "ROTATED_TO_ATOM"
+    assert calls == [("IN_ATOM", "T4_NEUTRON", 100000.0)]
+
+
+def test_source_skips_itself_as_target(monkeypatch):
+    """ATOM blocked -> must never try to route ATOM's own margin to ATOM;
+    next in precedence (HYDROGEN) gets it."""
+    calls = []
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map(T1_ATOM=True))
+    monkeypatch.setattr(nr, "_is_target_eligible", _eligible_map())
+    _stub_ceiling(monkeypatch)
+    _stub_rotate_in(monkeypatch, calls)
+
+    result = nr.route_margin(datetime.now())
+
+    assert result["T1_ATOM"]["action"] == "ROTATED_TO_HYDROGEN"
+    assert ("IN_ATOM", "T1_ATOM", 100000.0) not in calls
+
+
+def test_falls_through_when_higher_precedence_target_ineligible(monkeypatch):
+    """NEUTRON blocked, ATOM not eligible as a target (too volatile itself)
+    -> must fall through to HYDROGEN, not go idle."""
+    calls = []
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map(T4_NEUTRON=True))
+    monkeypatch.setattr(nr, "_is_target_eligible", _eligible_map(T1_ATOM=False))
+    _stub_ceiling(monkeypatch)
+    _stub_rotate_in(monkeypatch, calls)
+
+    result = nr.route_margin(datetime.now())
+
+    assert result["T4_NEUTRON"]["action"] == "ROTATED_TO_HYDROGEN"
+
+
+def test_falls_through_when_entry_attempt_fails(monkeypatch):
+    """HYDROGEN is eligible as a target but its own _try_enter fails this
+    tick (e.g. margin/broker rejection upstream) -> router must try the next
+    precedence target (NEUTRON), not just give up."""
+    calls = []
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map(T1_ATOM=True))
+    monkeypatch.setattr(nr, "_is_target_eligible", _eligible_map())
+    _stub_ceiling(monkeypatch)
+    _stub_rotate_in(monkeypatch, calls, hydrogen_ok=False)
+
+    result = nr.route_margin(datetime.now())
+
+    assert result["T1_ATOM"]["action"] == "ROTATED_TO_NEUTRON"
+    assert ("IN_HYDROGEN", "T1_ATOM") in calls
+    assert ("IN_NEUTRON", "T1_ATOM") in calls
+
+
+def test_idle_when_all_targets_blocked(monkeypatch):
+    calls = []
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map(T4_NEUTRON=True))
+    monkeypatch.setattr(nr, "_is_target_eligible", _eligible_map(T1_ATOM=False, T3_HYDROGEN=False))
+    _stub_ceiling(monkeypatch)
+    _stub_rotate_in(monkeypatch, calls)
+
+    result = nr.route_margin(datetime.now())
+
+    assert result["T4_NEUTRON"]["action"] == "IDLE_ALL_TARGETS_BLOCKED"
+    assert calls == []
+
+
+def test_no_idle_margin_skips_rotation(monkeypatch):
+    calls = []
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map(T4_NEUTRON=True))
+    monkeypatch.setattr(nr, "_is_target_eligible", _eligible_map())
+    _stub_ceiling(monkeypatch, value=0.0, reason="STALE")
+    _stub_rotate_in(monkeypatch, calls)
+
+    result = nr.route_margin(datetime.now())
+
+    assert result["T4_NEUTRON"]["action"] == "SKIP_NO_IDLE_MARGIN"
+    assert result["T4_NEUTRON"]["reason"] == "STALE"
+    assert calls == []
+
+
+def test_everyone_eligible_no_rotation(monkeypatch):
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map())
+    monkeypatch.setattr(nr, "_is_target_eligible", _eligible_map())
+    _stub_ceiling(monkeypatch)
+
+    result = nr.route_margin(datetime.now())
+
+    assert all(v["action"] == "ELIGIBLE_NO_ROTATION_ACTIVE" for v in result.values())
+
+
+# ---- double-booking guard --------------------------------------------------
+
+
+def test_two_blocked_sources_dont_double_claim_same_target(monkeypatch):
+    """ATOM and NEUTRON both blocked in the same tick, only HYDROGEN eligible
+    as a target for either -> one of them gets HYDROGEN, the other must go
+    idle, never both racing into the same extra-structure slot."""
+    calls = []
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map(T1_ATOM=True, T4_NEUTRON=True))
+    monkeypatch.setattr(nr, "_is_target_eligible", _eligible_map(T1_ATOM=False, T4_NEUTRON=False))
+    _stub_ceiling(monkeypatch)
+    _stub_rotate_in(monkeypatch, calls)
+
+    result = nr.route_margin(datetime.now())
+
+    hydrogen_calls = [c for c in calls if c[0] == "IN_HYDROGEN"]
+    assert len(hydrogen_calls) == 1
+    winner, loser = ("T1_ATOM", "T4_NEUTRON") if result["T1_ATOM"]["action"] == "ROTATED_TO_HYDROGEN" else ("T4_NEUTRON", "T1_ATOM")
+    assert result[loser]["action"] == "IDLE_ALL_TARGETS_BLOCKED"
+
+
+def test_active_rotation_target_not_reclaimed_by_new_source(monkeypatch):
+    """HYDROGEN already actively receiving from NEUTRON (pre-existing state)
+    -> ATOM going blocked this tick must NOT also route into HYDROGEN."""
+    now = datetime.now()
+    state = {
+        "T1_ATOM": nr._blank_slot(),
+        "T3_HYDROGEN": nr._blank_slot(),
+        "T4_NEUTRON": {"active": True, "target_tier": "T3_HYDROGEN", "amount_inr": None,
+                        "opened_at": now.isoformat(), "last_decision_ts": now.isoformat()},
+    }
+    nr._save_state(state)
+
+    calls = []
+    # NEUTRON stays blocked (rotation holds), ATOM newly blocked, HYDROGEN itself fine.
+    # NEUTRON blocked-as-source (gates fail) is mutually exclusive with
+    # NEUTRON eligible-as-target (gates pass) in the real system — same
+    # evaluate_entry_gates() call can't return both, so the target map must
+    # reflect that too, not just the blocked map.
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map(T1_ATOM=True, T4_NEUTRON=True))
+    monkeypatch.setattr(nr, "_is_target_eligible", _eligible_map(T1_ATOM=False, T4_NEUTRON=False))
+    _stub_ceiling(monkeypatch)
+    _stub_rotate_in(monkeypatch, calls)
+
+    result = nr.route_margin(now)
+
+    assert result["T1_ATOM"]["action"] == "IDLE_ALL_TARGETS_BLOCKED"
+    assert calls == []  # HYDROGEN already claimed by NEUTRON's active rotation, NEUTRON itself is blocked too
+
+
+# ---- cooldown ---------------------------------------------------------------
+
+
+def test_cooldown_holds_new_rotation(monkeypatch):
+    now = datetime.now()
+    recent = (now - timedelta(minutes=10)).isoformat()
+    state = {
+        "T1_ATOM": nr._blank_slot(),
+        "T3_HYDROGEN": nr._blank_slot(),
+        "T4_NEUTRON": {"active": False, "target_tier": None, "amount_inr": None,
+                        "opened_at": None, "last_decision_ts": recent},
+    }
+    nr._save_state(state)
+
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map(T4_NEUTRON=True))
+    monkeypatch.setattr(nr, "_is_target_eligible", _eligible_map())
+    _stub_ceiling(monkeypatch)
+    _stub_rotate_in(monkeypatch, [])
+
+    result = nr.route_margin(now)
+
+    assert result["T4_NEUTRON"]["action"] == "HOLD_COOLDOWN"
+
+
+def test_cooldown_expired_allows_rotation(monkeypatch):
+    now = datetime.now()
+    old = (now - timedelta(minutes=200)).isoformat()
+    state = {
+        "T1_ATOM": nr._blank_slot(),
+        "T3_HYDROGEN": nr._blank_slot(),
+        "T4_NEUTRON": {"active": False, "target_tier": None, "amount_inr": None,
+                        "opened_at": None, "last_decision_ts": old},
+    }
+    nr._save_state(state)
+
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map(T4_NEUTRON=True))
+    monkeypatch.setattr(nr, "_is_target_eligible", _eligible_map())
+    _stub_ceiling(monkeypatch)
+    _stub_rotate_in(monkeypatch, [])
+
+    result = nr.route_margin(now)
+
+    assert result["T4_NEUTRON"]["action"] == "ROTATED_TO_ATOM"
+
+
+# ---- reversal ----------------------------------------------------------------
+
+
+def test_reversal_fires_when_source_becomes_eligible(monkeypatch):
+    now = datetime.now()
+    past = (now - timedelta(hours=3)).isoformat()
+    state = {
+        "T1_ATOM": nr._blank_slot(),
+        "T3_HYDROGEN": {"active": True, "target_tier": "T4_NEUTRON", "amount_inr": None,
+                         "opened_at": past, "last_decision_ts": past},
+        "T4_NEUTRON": nr._blank_slot(),
+    }
+    nr._save_state(state)
+
+    reversed_calls = []
+
+    def fake_reverse(source, now_, state_):
+        reversed_calls.append(source)
+        state_[source] = {**nr._blank_slot(), "last_decision_ts": now_.isoformat()}
+        nr._save_state(state_)
+        return True
+
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map())  # everyone eligible now
+    monkeypatch.setattr(nr, "_rotate_out_of_neutron", fake_reverse)
+    monkeypatch.setitem(nr._ROTATE_OUT, "T4_NEUTRON", fake_reverse)
+
+    result = nr.route_margin(now)
+
+    assert reversed_calls == ["T3_HYDROGEN"]
+    assert result["T3_HYDROGEN"]["action"] == "REVERSED_NEUTRON"
+
+
+def test_reversal_skipped_on_loss_guard_stays_active(monkeypatch):
+    """Reversal leg returns False (underwater, loss-guard) -> rotation state
+    must stay active, position must NOT be force-closed."""
+    now = datetime.now()
+    past = (now - timedelta(hours=3)).isoformat()
+    state = {
+        "T1_ATOM": nr._blank_slot(),
+        "T3_HYDROGEN": nr._blank_slot(),
+        "T4_NEUTRON": {"active": True, "target_tier": "T3_HYDROGEN", "amount_inr": None,
+                        "opened_at": past, "last_decision_ts": past},
+    }
+    nr._save_state(state)
+
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map())
+    monkeypatch.setitem(nr._ROTATE_OUT, "T3_HYDROGEN", lambda source, now_, state_: False)
+
+    result = nr.route_margin(now)
+
+    assert result["T4_NEUTRON"]["action"] == "REVERSE_SKIPPED_LOSS_GUARD"
+    reloaded = nr._load_state()
+    assert reloaded["T4_NEUTRON"]["active"] is True  # untouched, still active
+
+
+def test_reversal_still_blocked_stays_active_no_action(monkeypatch):
+    """Source still blocked -> no reversal attempted at all, no call, no
+    state change."""
+    now = datetime.now()
+    past = (now - timedelta(hours=3)).isoformat()
+    state = {
+        "T1_ATOM": nr._blank_slot(),
+        "T3_HYDROGEN": nr._blank_slot(),
+        "T4_NEUTRON": {"active": True, "target_tier": "T1_ATOM", "amount_inr": 50000.0,
+                        "opened_at": past, "last_decision_ts": past},
+    }
+    nr._save_state(state)
+
+    calls = []
+    monkeypatch.setattr(nr, "_is_blocked", _blocked_map(T4_NEUTRON=True))
+    monkeypatch.setattr(nr, "_retract_from_atom", lambda *a, **k: calls.append("retract"))
+
+    result = nr.route_margin(now)
+
+    assert calls == []
+    assert result["T4_NEUTRON"]["action"] == "ROTATION_ALREADY_ACTIVE"
+
+
+# ---- nucleus.py multi-source ceiling math -----------------------------------
+
+
+def test_nucleus_sums_multiple_simultaneous_rotations(tmp_path, monkeypatch):
+    rotation_path = tmp_path / "rotation_state.json"
+    monkeypatch.setattr(nucleus, "ROTATION_STATE_PATH", rotation_path)
+    now = datetime.now().isoformat()
+    rotation_path.write_text(json.dumps({
+        "T1_ATOM": {"active": False},
+        "T3_HYDROGEN": {"active": True, "target_tier": "T1_ATOM", "amount_inr": 50000, "last_decision_ts": now},
+        "T4_NEUTRON": {"active": True, "target_tier": "T1_ATOM", "amount_inr": 30000, "last_decision_ts": now},
+    }))
+
+    alloc = nucleus.compute_allocation(1000000, "test")
+
+    base_atom = 1000000 * (1 - nucleus.BUFFER_PCT) * nucleus.TIER_CEILING_PCT["T1_ATOM"]
+    base_hydrogen = 1000000 * (1 - nucleus.BUFFER_PCT) * nucleus.TIER_CEILING_PCT["T3_HYDROGEN"]
+    base_neutron = 1000000 * (1 - nucleus.BUFFER_PCT) * nucleus.TIER_CEILING_PCT["T4_NEUTRON"]
+    assert alloc["tiers"]["T1_ATOM"]["ceiling_inr"] == round(base_atom + 80000, 2)
+    assert alloc["tiers"]["T3_HYDROGEN"]["ceiling_inr"] == round(base_hydrogen - 50000, 2)
+    assert alloc["tiers"]["T4_NEUTRON"]["ceiling_inr"] == round(base_neutron - 30000, 2)
+    assert len(alloc["active_rotations"]) == 2
+
+
+def test_nucleus_ignores_stale_rotation(tmp_path, monkeypatch):
+    rotation_path = tmp_path / "rotation_state.json"
+    monkeypatch.setattr(nucleus, "ROTATION_STATE_PATH", rotation_path)
+    stale = (datetime.now() - timedelta(minutes=200)).isoformat()
+    rotation_path.write_text(json.dumps({
+        "T1_ATOM": {"active": False},
+        "T3_HYDROGEN": {"active": False},
+        "T4_NEUTRON": {"active": True, "target_tier": "T1_ATOM", "amount_inr": 30000, "last_decision_ts": stale},
+    }))
+
+    alloc = nucleus.compute_allocation(1000000, "test")
+
+    assert alloc["rotation_active"] is False
+    assert alloc["active_rotations"] == []
+
+
+def test_nucleus_ignores_malformed_rotation_entry(tmp_path, monkeypatch):
+    rotation_path = tmp_path / "rotation_state.json"
+    monkeypatch.setattr(nucleus, "ROTATION_STATE_PATH", rotation_path)
+    rotation_path.write_text(json.dumps({
+        "T1_ATOM": {"active": False},
+        "T3_HYDROGEN": {"active": True, "target_tier": "T1_ATOM"},  # missing amount_inr/last_decision_ts
+        "T4_NEUTRON": {"active": False},
+    }))
+
+    alloc = nucleus.compute_allocation(1000000, "test")
+
+    assert alloc["active_rotations"] == []
+
+
+def test_nucleus_missing_state_file_no_rotation(tmp_path, monkeypatch):
+    monkeypatch.setattr(nucleus, "ROTATION_STATE_PATH", tmp_path / "does_not_exist.json")
+
+    alloc = nucleus.compute_allocation(1000000, "test")
+
+    assert alloc["rotation_active"] is False
+    assert alloc["active_rotations"] == []
+
+
+# ---- NUCLEUS_TIER override wiring (the actual ceiling-routing mechanism) --
+#
+# This is the one thing the 2026-08-19 live paper-mode rehearsal (chat)
+# COULDN'T prove: the ceiling check inside evaluate_entry_gates() only runs
+# when LIVE_ENABLED, which paper mode never sets, so that branch never
+# executed during the rehearsal. Rather than stub the entire multi-gate
+# chain (vol filter, gate3, live enriched data) to force a deterministic
+# path down to the ceiling check — fragile, and would silently drift from
+# the real gates over time — this tests the actual mechanical claim
+# directly: NUCLEUS_TIER gets set to the SOURCE tier on the module object
+# before _try_enter runs, which is the only thing the override can do (the
+# ceiling check itself, `nucleus_ceiling(NUCLEUS_TIER)`, is plain module-
+# global lookup at call time — same well-established mechanism the original,
+# already-relied-upon HYDROGEN leg used first).
+
+
+def test_rotate_into_neutron_sets_nucleus_tier_before_entry(monkeypatch, tmp_path):
+    seen = {}
+
+    def spy_try_enter(instrument, closes, today, now):
+        seen["nucleus_tier_at_call"] = nr.neutron.NUCLEUS_TIER
+        return {"action": "SKIP", "reason": "test_stub_stop_here"}
+
+    monkeypatch.setattr(nr.neutron, "_try_enter", spy_try_enter)
+    monkeypatch.setattr(nr, "NEUTRON_LOCK_PATH", tmp_path / "test.lock")
+
+    state = {t: nr._blank_slot() for t in nr.PRECEDENCE}
+    ok = nr._rotate_into_neutron("T1_ATOM", datetime.now(), state)
+
+    assert seen["nucleus_tier_at_call"] == "T1_ATOM"
+    assert ok is False  # SKIP result, no ENTER -> no state mutation
+
+
+def test_rotate_into_hydrogen_sets_nucleus_tier_before_entry(monkeypatch, tmp_path):
+    seen = {}
+
+    def spy_try_enter(instrument, closes, today, now):
+        seen["nucleus_tier_at_call"] = nr.hydrogen.NUCLEUS_TIER
+        return {"action": "SKIP", "reason": "test_stub_stop_here"}
+
+    monkeypatch.setattr(nr.hydrogen, "_try_enter", spy_try_enter)
+    monkeypatch.setattr(nr, "HYDROGEN_LOCK_PATH", tmp_path / "test.lock")
+
+    state = {t: nr._blank_slot() for t in nr.PRECEDENCE}
+    ok = nr._rotate_into_hydrogen("T4_NEUTRON", datetime.now(), state)
+
+    assert seen["nucleus_tier_at_call"] == "T4_NEUTRON"
+    assert ok is False

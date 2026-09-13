@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-GUARD = Path("/home/trading_ceo/ouroboros/ds_guard.sh")
+GUARD = Path("/home/trading_ceo/projects/ouroboros/ds_guard.sh")
 DEV_ANTARIKSH_HOOK = Path("/home/trading_ceo/dev/antariksh/.git/hooks/pre-commit")
 DEV_BRAHMAND_HOOK = Path("/home/trading_ceo/dev/brahmand/.git/hooks/pre-commit")
 

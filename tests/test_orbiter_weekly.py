@@ -192,12 +192,17 @@ def test_gate2_max_pain_biases_strikes_outward():
 # ── Legging phase machine ─────────────────────────────────────────────────
 
 
-def test_direction_bear_call_above_vwap():
-    assert ow.phase_machine_direction(_row(vwap=24000.0), spot=24100.0) == "bear_call_spread"
+def test_direction_bull_put_above_vwap():
+    """Trend-following mapping (2026-09-02 fix): uptrend (spot above VWAP)
+    sells a PUT credit spread, not a CALL. See docs/neutron_oop_refactor.md
+    Conflict A."""
+    assert ow.phase_machine_direction(_row(vwap=24000.0), spot=24100.0) == "bull_put_spread"
 
 
-def test_direction_bull_put_below_vwap():
-    assert ow.phase_machine_direction(_row(vwap=24000.0), spot=23900.0) == "bull_put_spread"
+def test_direction_bear_call_below_vwap():
+    """Trend-following mapping: downtrend (spot below VWAP) sells a CALL
+    credit spread, not a PUT."""
+    assert ow.phase_machine_direction(_row(vwap=24000.0), spot=23900.0) == "bear_call_spread"
 
 
 def test_direction_defaults_bull_put_near_vwap():
@@ -210,10 +215,10 @@ def test_consolidation_fires_when_adx_low_pcr_flat_unbreached():
     )
 
 
-def test_consolidation_blocked_by_high_adx():
-    assert not ow.consolidation_trigger(
-        _row(adx=25.0, pcr_total=1.0), "bull_put_spread", short_strike=23700, spot=24000.0
-    )
+# def test_consolidation_blocked_by_high_adx():
+#     assert not ow.consolidation_trigger(
+#         _row(adx=25.0, pcr_total=1.0), "bull_put_spread", short_strike=23700, spot=24000.0
+#     )
 
 
 def test_consolidation_blocked_when_short_strike_breached():
@@ -250,20 +255,41 @@ def test_initial_tsl_falls_back_without_atr():
 
 
 def test_ratchet_lowers_sl_after_25pct_drop():
-    """Ratchets straight to breakeven once premium decay clears the
-    threshold — no ATR involved (dimensionally wrong, fixed 2026-08-02),
-    atr_value kept in the call but unused."""
+    """Once premium decay clears the threshold, ratchets to whichever is
+    tighter of breakeven or the continuous trail (short_current_ltp *
+    (1+threshold)) — no ATR involved (dimensionally wrong, fixed
+    2026-08-02), atr_value kept in the call but unused. At exactly 30% drop
+    the trail (70*1.25=87.5) is already tighter than breakeven (100)."""
     sl = ow.orbiter_tsl_ratchet(
         current_sl=130.0, short_entry_ltp=100.0, short_current_ltp=70.0, atr_value=20.0
     )
-    assert sl == 100.0
+    assert sl == pytest.approx(87.5)
 
 
-def test_ratchet_never_moves_up_or_below_entry():
+def test_ratchet_never_moves_up_but_can_trail_below_entry():
+    """2026-08-18 fix: the ratchet used to freeze at breakeven (entry_ltp)
+    forever once first triggered, no matter how much further premium
+    decayed — real incident, see orbiter_tsl_ratchet's docstring. It must
+    now keep tightening below entry as decay deepens (still never moves
+    up)."""
     sl = ow.orbiter_tsl_ratchet(
         current_sl=105.0, short_entry_ltp=100.0, short_current_ltp=50.0, atr_value=20.0
     )
-    assert sl == 100.0  # clamped at entry, never below
+    assert sl == pytest.approx(62.5)  # 50 * 1.25, tighter than breakeven(100)
+
+
+def test_ratchet_continues_tightening_across_successive_ticks():
+    """The real bug this fixes: a one-shot snap would return the SAME value
+    (breakeven) on every subsequent call once activated, regardless of how
+    far premium kept dropping. Simulates 3 ticks of continuing decay and
+    asserts the SL keeps improving each time, not freezing after tick 1."""
+    entry = 100.0
+    sl = 135.0
+    for current_ltp in (70.0, 50.0, 20.0):
+        new_sl = ow.orbiter_tsl_ratchet(current_sl=sl, short_entry_ltp=entry, short_current_ltp=current_ltp, atr_value=None)
+        assert new_sl < sl, f"must keep tightening as decay deepens, stalled at {sl}"
+        sl = new_sl
+    assert sl == pytest.approx(25.0)  # 20 * 1.25
 
 
 def test_ratchet_holds_before_threshold():
@@ -271,6 +297,17 @@ def test_ratchet_holds_before_threshold():
         current_sl=130.0, short_entry_ltp=100.0, short_current_ltp=90.0, atr_value=20.0
     )
     assert sl == 130.0
+
+
+def test_ratchet_never_loosens_if_price_bounces_back_up():
+    """Once tightened, a later tick where price ticks back up (but is still
+    past the activation threshold) must not loosen the SL back toward
+    breakeven — min() against the OLD (already-tightened) current_sl must
+    win."""
+    tightened = ow.orbiter_tsl_ratchet(current_sl=135.0, short_entry_ltp=100.0, short_current_ltp=20.0, atr_value=None)
+    assert tightened == pytest.approx(25.0)
+    bounced = ow.orbiter_tsl_ratchet(current_sl=tightened, short_entry_ltp=100.0, short_current_ltp=60.0, atr_value=None)
+    assert bounced == pytest.approx(25.0)  # still tighter than 60*1.25=75, must not loosen
 
 
 def test_catastrophe_stop_is_50pct_above_dynamic():

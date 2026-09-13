@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT.parent / "brahmand"))
 
 def _make_sandbox_db(db_path: str):
     """Copy schema from prod + init outcome tables."""
-    prod = "/home/trading_ceo/python-trader/varaha/data/capture_nifty.sqlite"
+    prod = "/home/trading_ceo/projects/varaha/data/capture_nifty.sqlite"
     src = sqlite3.connect(f"file:{prod}?mode=ro", uri=True)
     dst = sqlite3.connect(db_path)
 

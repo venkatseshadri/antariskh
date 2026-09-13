@@ -4,10 +4,11 @@ once, because Gate1 blocked every cycle until 2026-07-19's fix. Can't
 safely test this against a real broker (that would place real orders), so
 this exercises the actual functions (place_leg/place_resting_sl/cancel_order/
 check_account_margin/broker_position_qty/broker_confirms_flat/
-_orbiter_enter_legs/_orbiter_exit_side/_orbiter_price_side_broker) against a
+_orbiter_enter_legs/_orbiter_exit_credit_spread/_orbiter_price_side_broker) against a
 FakeApi that mimics the Shoonya response shape ({"stat": "Ok", ...}),
 verifying the code's own logic rather than the broker's.
 """
+
 import sys
 from pathlib import Path
 
@@ -20,16 +21,26 @@ import proton_live as pl  # noqa: E402
 class FakeApi:
     """Records every call it receives; scripted responses per call type."""
 
-    def __init__(self, place_order_resp=None, cancel_resp=None,
-                 limits_resp=None, positions_resp=None, quotes_resp=None):
+    def __init__(
+        self,
+        place_order_resp=None,
+        cancel_resp=None,
+        limits_resp=None,
+        positions_resp=None,
+        quotes_resp=None,
+    ):
         self.calls = []
-        self._place_order_resp = place_order_resp if place_order_resp is not None else {
-            "stat": "Ok", "norenordno": "ORD1"
-        }
+        self._place_order_resp = (
+            place_order_resp
+            if place_order_resp is not None
+            else {"stat": "Ok", "norenordno": "ORD1"}
+        )
         self._cancel_resp = cancel_resp if cancel_resp is not None else {"stat": "Ok"}
-        self._limits_resp = limits_resp if limits_resp is not None else {
-            "cash": "100000", "collat": "0", "marginavailable": "100000"
-        }
+        self._limits_resp = (
+            limits_resp
+            if limits_resp is not None
+            else {"stat": "Ok", "cash": "100000", "collateral": "0"}
+        )
         self._positions_resp = positions_resp if positions_resp is not None else []
         self._quotes_resp = quotes_resp if quotes_resp is not None else {"stat": "Ok", "lp": "50.0"}
 
@@ -71,8 +82,8 @@ LEG = {"exchange": "NFO", "token": "12345", "tsym": "NIFTY28JUL26P24250"}
 def test_place_leg_success_returns_ok_result_with_orderno():
     api = FakeApi()
     r = pl.place_leg(api, pl.BUY, "NFO", "NIFTY28JUL26P24250", 75, 100.0, remarks="TEST")
-    assert r.ok is True
-    assert r.norenordno == "ORD1"
+    assert r.is_api_accepted is True
+    assert r.broker_order_id == "ORD1"
     call_name, kwargs = api.calls[0]
     assert call_name == "place_order"
     assert kwargs["buy_or_sell"] == pl.BUY
@@ -93,14 +104,14 @@ def test_place_leg_sell_prices_below_ltp():
 def test_place_leg_broker_rejection_is_not_ok():
     api = FakeApi(place_order_resp={"stat": "Not_Ok", "emsg": "insufficient margin"})
     r = pl.place_leg(api, pl.BUY, "NFO", "X", 75, 100.0, remarks="TEST")
-    assert r.ok is False
-    assert r.norenordno is None
+    assert r.is_api_accepted is False
+    assert r.broker_order_id is None
 
 
 def test_place_resting_sl_trigger_and_limit_above_entry_for_short_cover():
     api = FakeApi()
     r = pl.place_resting_sl(api, pl.BUY, "NFO", "X", 75, trigger_price=200.0, remarks="TEST")
-    assert r.ok is True
+    assert r.is_api_accepted is True
     _, kwargs = api.calls[0]
     assert kwargs["price_type"] == pl.SL_LIMIT
     assert kwargs["trigger_price"] == 200.0
@@ -111,7 +122,7 @@ def test_place_resting_sl_trigger_and_limit_above_entry_for_short_cover():
 def test_cancel_order_passes_through_orderno():
     api = FakeApi()
     r = pl.cancel_order(api, "ORD1")
-    assert r.ok is True
+    assert r.is_api_accepted is True
     _, kwargs = api.calls[0]
     assert kwargs["orderno"] == "ORD1"
 
@@ -120,14 +131,14 @@ def test_cancel_order_passes_through_orderno():
 
 
 def test_check_account_margin_passes_when_above_floor():
-    api = FakeApi(limits_resp={"cash": "60000", "collat": "0", "marginavailable": "60000"})
+    api = FakeApi(limits_resp={"stat": "Ok", "cash": "60000", "collateral": "0"})
     ok, avail = pl.check_account_margin(api)
     assert ok is True
     assert avail == 60000.0
 
 
 def test_check_account_margin_fails_when_below_floor():
-    api = FakeApi(limits_resp={"cash": "10000", "collat": "0", "marginavailable": "10000"})
+    api = FakeApi(limits_resp={"stat": "Ok", "cash": "10000", "collateral": "0"})
     ok, avail = pl.check_account_margin(api)
     assert ok is False
     assert avail == 10000.0
@@ -144,6 +155,7 @@ def test_check_account_margin_fails_closed_on_exception():
     class BrokenApi:
         def get_limits(self):
             raise ConnectionError("broker down")
+
     ok, avail = pl.check_account_margin(BrokenApi())
     assert ok is False
     assert avail is None
@@ -166,6 +178,7 @@ def test_broker_position_qty_none_on_exception():
     class BrokenApi:
         def get_positions(self):
             raise ConnectionError("broker down")
+
     assert pl.broker_position_qty(BrokenApi(), "X") is None
 
 
@@ -189,18 +202,18 @@ def test_broker_confirms_flat_false_when_broker_shows_nonzero_qty():
 
 # ── _orbiter_enter_legs (the actual live 2-leg spread entry sequence) ────
 #
-# 2026-08-07: _orbiter_enter_legs/_orbiter_exit_side now go through
-# elements.py's OptionsTrader.enter_side/exit_side (TraderFactory-built
+# 2026-08-07: _orbiter_enter_legs/_orbiter_exit_credit_spread now go through
+# elements.py's OptionsTrader.enter_credit_spread/exit_credit_spread (TraderFactory-built
 # ProtonTrader) instead of local flat functions — signature changed from
 # (api, legs_raw, prices_dict, qty, sl_mult=) to (api, side_dict, qty,
 # remarks_prefix=), and side['sl_order_ids'] (not a separate sl_order_ids=
-# kwarg) is what exit_side reads. Updated below to match. enter_side also
+# kwarg) is what exit_credit_spread reads. Updated below to match. enter_credit_spread also
 # gates on WS fill-confirmation (elements.confirm_shoonya_fill) before
 # falling back to a real get_positions() check — real confirm_shoonya_fill
 # does a genuine SQLite read keyed by norenordno and returns None for these
 # tests' fake order numbers, so tests that need to get PAST that gate
 # without a scripted FakeApi position match mock confirm_shoonya_fill
-# directly (exit_side has no equivalent gate, only fill_rejected(None)==False,
+# directly (exit_credit_spread has no equivalent gate, only fill_rejected(None)==False,
 # so exit-side tests are unaffected).
 
 
@@ -225,8 +238,13 @@ def _entry_side(**overrides):
 
 def _mock_ws_fill_confirmed(monkeypatch):
     monkeypatch.setattr(
-        el, "confirm_shoonya_fill",
-        lambda norenordno, broker: {"norenordno": norenordno, "reporttype": "Fill", "status": "COMPLETE"},
+        el,
+        "confirm_shoonya_fill",
+        lambda norenordno, broker: {
+            "norenordno": norenordno,
+            "reporttype": "Fill",
+            "status": "COMPLETE",
+        },
     )
 
 
@@ -238,7 +256,7 @@ def test_orbiter_enter_legs_success_places_hedge_then_short_then_resting_sl(monk
     assert result["orders"]["hedge"]["ok"] and result["orders"]["short"]["ok"]
     assert result["sl_orders"]["short"]["ok"]
     # hedge (BUY) must go first among the actual order placements — you never
-    # want a naked short live even briefly. enter_side also reads margin
+    # want a naked short live even briefly. enter_credit_spread also reads margin
     # (get_limits) before placing anything, so filter to place_order calls
     # specifically rather than asserting on the very first API call overall.
     place_calls = [c for c in api.calls if c[0] == "place_order"]
@@ -282,7 +300,11 @@ def test_orbiter_enter_legs_flags_sl_failure_after_position_is_already_live(monk
     def scripted(kwargs):
         call_count["n"] += 1
         # hedge + short (calls 1-2) succeed; resting SL (call 3) fails
-        return {"stat": "Ok", "norenordno": f"O{call_count['n']}"} if call_count["n"] <= 2 else {"stat": "Not_Ok"}
+        return (
+            {"stat": "Ok", "norenordno": f"O{call_count['n']}"}
+            if call_count["n"] <= 2
+            else {"stat": "Not_Ok"}
+        )
 
     api = FakeApi(place_order_resp=scripted)
     result = pl._orbiter_enter_legs(api, _entry_side(), 75)
@@ -291,13 +313,13 @@ def test_orbiter_enter_legs_flags_sl_failure_after_position_is_already_live(monk
     assert result["sl_orders"]["short"]["ok"] is False
 
 
-# ── _orbiter_exit_side (the actual live close sequence) ──────────────────
+# ── _orbiter_exit_credit_spread (the actual live close sequence) ──────────────────
 
 
-def test_orbiter_exit_side_cancels_resting_sl_then_closes_both_legs():
+def test_orbiter_exit_credit_spread_cancels_resting_sl_then_closes_both_legs():
     api = FakeApi()
     side = {"legs": _legs_raw(), "sl_order_ids": {"short": "SLORD1"}}
-    result = pl._orbiter_exit_side(api, side, 75, {"short": 55.0, "hedge": 35.0})
+    result = pl._orbiter_exit_credit_spread(api, side, 75, {"short": 55.0, "hedge": 35.0})
     assert result["stage"] == "complete"
     assert result["sl_cancel"]["short"]["ok"] is True
     call_names = [c[0] for c in api.calls]
@@ -308,14 +330,14 @@ def test_orbiter_exit_side_cancels_resting_sl_then_closes_both_legs():
     assert place_calls[1][1]["buy_or_sell"] == pl.SELL
 
 
-def test_orbiter_exit_side_stops_if_short_buyback_fails():
+def test_orbiter_exit_credit_spread_stops_if_short_buyback_fails():
     api = FakeApi(place_order_resp={"stat": "Not_Ok"})
     side = {"legs": _legs_raw(), "sl_order_ids": {}}
-    result = pl._orbiter_exit_side(api, side, 75, {"short": 55.0, "hedge": 35.0})
+    result = pl._orbiter_exit_credit_spread(api, side, 75, {"short": 55.0, "hedge": 35.0})
     assert result["stage"] == "failed_close_short"
 
 
-def test_orbiter_exit_side_retry_skips_already_closed_leg_not_double_closed():
+def test_orbiter_exit_credit_spread_retry_skips_already_closed_leg_not_double_closed():
     """DS review 2026-07-22: short succeeds, hedge fails (partial close).
     A retry with the SAME side dict must NOT re-place the short order — it
     already closed at the broker; doing so again would be a real duplicate
@@ -332,35 +354,37 @@ def test_orbiter_exit_side_retry_skips_already_closed_leg_not_double_closed():
     api = ShortOkHedgeFailsApi()
     side = {"legs": _legs_raw(), "sl_order_ids": {}}
 
-    first = pl._orbiter_exit_side(api, side, 75, {"short": 55.0, "hedge": 35.0})
+    first = pl._orbiter_exit_credit_spread(api, side, 75, {"short": 55.0, "hedge": 35.0})
     assert first["stage"] == "failed_close_hedge"
     assert side["legs_closed"] == {"short": "SHORT_CLOSE_ORD"}
     short_orders_after_first = sum(
-        1 for name, kw in api.calls
+        1
+        for name, kw in api.calls
         if name == "place_order" and kw.get("tradingsymbol") == _legs_raw()["short"]["tsym"]
     )
     assert short_orders_after_first == 1
 
     # Retry with the same (mutated) side dict — hedge still fails, but short
     # must be skipped, not re-placed.
-    second = pl._orbiter_exit_side(api, side, 75, {"short": 55.0, "hedge": 35.0})
+    second = pl._orbiter_exit_credit_spread(api, side, 75, {"short": 55.0, "hedge": 35.0})
     assert second["stage"] == "failed_close_hedge"
     assert second["orders"]["short"]["skipped_already_closed"] is True
     short_orders_after_second = sum(
-        1 for name, kw in api.calls
+        1
+        for name, kw in api.calls
         if name == "place_order" and kw.get("tradingsymbol") == _legs_raw()["short"]["tsym"]
     )
     assert short_orders_after_second == 1, "short must not be closed a second time"
 
 
-def test_orbiter_exit_side_still_closes_legs_if_sl_cancel_fails():
+def test_orbiter_exit_credit_spread_still_closes_legs_if_sl_cancel_fails():
     """DS review (2026-07-19): if the resting-SL cancel itself fails (broker
     already filled it, network blip, etc.), the code must still attempt to
     close the actual position — a stale, already-fired SL blocking the real
     exit would leave a real-money position open with no path to close it."""
     api = FakeApi(cancel_resp={"stat": "Not_Ok", "emsg": "order not found"})
     side = {"legs": _legs_raw(), "sl_order_ids": {"short": "SLORD1"}}
-    result = pl._orbiter_exit_side(api, side, 75, {"short": 55.0, "hedge": 35.0})
+    result = pl._orbiter_exit_credit_spread(api, side, 75, {"short": 55.0, "hedge": 35.0})
     assert result["sl_cancel"]["short"]["ok"] is False
     assert result["stage"] == "complete"
     assert result["orders"]["short"]["ok"] and result["orders"]["hedge"]["ok"]
@@ -380,6 +404,7 @@ def test_orbiter_price_side_broker_maps_each_leg_to_its_own_token_not_swapped():
     """DS review (2026-07-19): a same-price-for-both-legs test can't catch
     a hedge/short quote mixup. Script distinct prices per token and verify
     each leg gets ITS OWN quote, not the other leg's."""
+
     class TokenAwareApi(FakeApi):
         def get_quotes(self, exchange, token):
             self.calls.append(("get_quotes", {"exchange": exchange, "token": token}))
@@ -414,13 +439,15 @@ def test_try_enter_orbiter_paper_mode_persists_cycle_to_state(monkeypatch):
     monkeypatch.setattr(pl, "LIVE_ENABLED", False)
     monkeypatch.setattr(pl, "_nearest_expiry_index", lambda now: "NIFTY")
     monkeypatch.setattr(
-        pl, "combined_daily_closes",
+        pl,
+        "combined_daily_closes",
         lambda index: pd.Series([24000.0], index=[date(2026, 7, 20)]),
     )
-    monkeypatch.setattr(pl, "trailing_rv", lambda closes, today: 0.15)
-    monkeypatch.setattr(pl, "trailing_median_rv", lambda closes, today: 0.10)
+    monkeypatch.setattr(pl, "_short_rv", lambda closes, today: 0.15)
+    monkeypatch.setattr(pl, "_short_median_rv", lambda closes, today: 0.10)
     monkeypatch.setattr(
-        pl.orbiter_mod, "_read_enriched_row",
+        pl.orbiter_mod,
+        "_read_enriched_row",
         lambda index, today: {"timestamp": "2026-07-20T09:30:00", "pcr_total": 1.0},
     )
     passed = pl.orbiter_mod.GateResult(True, "GATE1", "PASSED", {})
@@ -430,22 +457,44 @@ def test_try_enter_orbiter_paper_mode_persists_cycle_to_state(monkeypatch):
     monkeypatch.setattr(pl, "_shoonya_session", lambda: FakeApi())
     monkeypatch.setattr(pl, "broker_confirms_flat", lambda api, state: True)
     monkeypatch.setattr(pl, "resolve_weekly_expiry", lambda index, now: date(2026, 7, 24))
-    monkeypatch.setattr(pl.orbiter_mod, "phase_machine_direction", lambda row, s0: "bull_put_spread")
+    monkeypatch.setattr(
+        pl.orbiter_mod, "phase_machine_direction", lambda row, s0: "bull_put_spread"
+    )
     # Must be mocked, not left to hit the real antariksh/data/nucleus_allocation.json
     # (refreshed every 15 min with live numbers) — otherwise this test's pass/fail
     # depends on today's actual NUCLEUS ceiling, not the fixed inputs below.
     monkeypatch.setattr(pl, "_nucleus_ceiling", lambda tier="T3_HYDROGEN": (1_000_000.0, None))
 
     strike_map = pl.orbiter_mod.StrikeMap(
-        put_short=23900, put_hedge=23800, call_short=24100, call_hedge=24200,
-        vwap=24000.0, bb_upper=None, bb_lower=None, max_pain=None, atm=24000,
+        put_short=23900,
+        put_hedge=23800,
+        call_short=24100,
+        call_hedge=24200,
+        vwap=24000.0,
+        bb_upper=None,
+        bb_lower=None,
+        max_pain=None,
+        atm=24000,
     )
     monkeypatch.setattr(pl.orbiter_mod, "gate2_strikes", lambda row, s0: strike_map)
     monkeypatch.setattr(
-        pl, "_orbiter_resolve_two_legs",
-        lambda expiry, s0, short_k, hedge_k, opt_type: {
-            "short": {"exchange": "NFO", "token": "111", "tsym": "SHORT", "strike": short_k, "opt_type": opt_type},
-            "hedge": {"exchange": "NFO", "token": "112", "tsym": "HEDGE", "strike": hedge_k, "opt_type": opt_type},
+        pl,
+        "_orbiter_resolve_two_legs",
+        lambda expiry, s0, short_k, hedge_k, opt_type, index="NIFTY": {
+            "short": {
+                "exchange": "NFO",
+                "token": "111",
+                "tsym": "SHORT",
+                "strike": short_k,
+                "opt_type": opt_type,
+            },
+            "hedge": {
+                "exchange": "NFO",
+                "token": "112",
+                "tsym": "HEDGE",
+                "strike": hedge_k,
+                "opt_type": opt_type,
+            },
         },
     )
     monkeypatch.setattr(pl, "_leg_ltp", lambda api, exch, token: float("nan"))
@@ -464,20 +513,31 @@ def test_try_enter_orbiter_paper_mode_persists_cycle_to_state(monkeypatch):
     assert saved.get("orbiter_position") is state["orbiter_position"]
 
 
-# ── run_live_once paper-mode ROLL_FORWARD dispatch (2026-07-22 fix) ─────
-# Bug: _check_exit_orbiter's dry-run branch returned action="EXIT_TRIGGER_ORBITER"
-# with no "fully_closed" key, but run_live_once's roll-to-opposite-exchange
-# gate only checked for action=="EXIT_ORBITER" + fully_closed truthy — a
-# LIVE-only pair of conditions. So in paper mode a full exit never triggered
-# the opposite-exchange re-entry; it just went flat and re-entered the SAME
-# index next tick. Observed live 2026-07-21: 9 same-index NIFTY entries in a
-# row instead of alternating NIFTY/SENSEX. Fixed by (1) the dry-run event now
-# sets fully_closed=True (paper exits can't partially fail — no broker calls
-# to fail partially), and (2) run_live_once accepts either action string.
+# ── run_live_once paper-mode ROLL_FORWARD dispatch — REMOVED 2026-08-13 ─
+# History: a 2026-07-22 fix made a fully-closed paper exit immediately re-enter
+# the OPPOSITE index the same tick (_check_exit_orbiter's dry-run branch was
+# missing "fully_closed", so a full exit just went flat and re-entered the SAME
+# index next tick instead of alternating — observed live 2026-07-21, 9 same-index
+# NIFTY entries in a row). That fix made sense under the old design, where entry
+# could fire on any tick, any time of day.
+#
+# The 2026-08-13 PROTON redesign (see proton_redesign_20260813 memory) restricts
+# entry to a single daily 14:45-15:15 window specifically so a position's entry
+# can't overlap ATOM's own intraday hours — an immediate mid-day roll-forward on
+# a full exit would recreate exactly that overlap, defeating the point of the
+# window. Removed: run_live_once no longer forces a same-tick re-entry on any
+# exit. The next scheduled entry-window tick picks whichever index is genuinely
+# nearest-expiry then (via _nearest_expiry_index, unchanged) — same or opposite,
+# whichever the real calendar says, not forced.
 
 
-def test_run_live_once_rolls_to_opposite_exchange_on_paper_exit(monkeypatch):
-    from datetime import date, datetime
+def test_run_live_once_does_not_roll_forward_on_same_tick_exit(monkeypatch):
+    """A fully-closed exit (even via HARVEST_50) must not trigger an immediate
+    re-entry attempt in the same tick — that would recreate the mid-day-entry
+    overlap with ATOM the 2026-08-13 entry-window redesign exists to prevent.
+    _try_enter_orbiter/_try_enter_proton_overnight must not be called at all;
+    run_live_once just returns the exit result as-is."""
+    from datetime import datetime
 
     exit_event = {
         "action": "EXIT_TRIGGER_ORBITER",
@@ -488,24 +548,22 @@ def test_run_live_once_rolls_to_opposite_exchange_on_paper_exit(monkeypatch):
         "would_close_sides": ["put"],
         "fully_closed": True,
     }
-    reentry_event = {"action": "ENTER_TRIGGER_ORBITER", "index": "SENSEX", "dry_run": True}
-
     monkeypatch.setattr(pl, "_load_state", lambda: {"orbiter_position": {"index": "NIFTY"}})
     monkeypatch.setattr(pl, "_check_exit_orbiter", lambda state, today, now: dict(exit_event))
-    captured = {}
 
-    def fake_try_enter(state, today, now, force_index=None):
-        captured["force_index"] = force_index
-        return dict(reentry_event)
+    called = {"entered": False}
 
-    monkeypatch.setattr(pl, "_try_enter_orbiter", fake_try_enter)
+    def _boom(*a, **k):
+        called["entered"] = True
+        raise AssertionError("must not attempt re-entry on the same tick as a full exit")
+
+    monkeypatch.setattr(pl, "_try_enter_orbiter", _boom)
+    monkeypatch.setattr(pl, "_try_enter_proton_overnight", _boom)
 
     result = pl.run_live_once(now=datetime(2026, 7, 22, 9, 30), use_orbiter=True)
 
-    assert captured["force_index"] == "SENSEX"
-    assert result["action"] == "ROLL_FORWARD"
-    assert result["exit"] == exit_event
-    assert result["re_entry"] == reentry_event
+    assert called["entered"] is False
+    assert result == exit_event
 
 
 def test_run_live_once_no_roll_forward_when_paper_exit_not_fully_closed(monkeypatch):
@@ -550,22 +608,28 @@ def _partial_exit_setup(monkeypatch):
 
     monkeypatch.setattr(pl, "LIVE_ENABLED", False)
     monkeypatch.setattr(
-        pl, "combined_daily_closes",
+        pl,
+        "combined_daily_closes",
         lambda index: pd.Series([24000.0], index=[date(2026, 7, 22)]),
     )
     monkeypatch.setattr(pl, "_shoonya_session", lambda: FakeApi())
-    monkeypatch.setattr(pl.orbiter_mod, "_read_enriched_row", lambda index, today: {"atr_daily": None})
     monkeypatch.setattr(
-        pl.orbiter_mod, "orbiter_tp_check",
+        pl.orbiter_mod, "_read_enriched_row", lambda index, today: {"atr_daily": None}
+    )
+    monkeypatch.setattr(
+        pl.orbiter_mod,
+        "orbiter_tp_check",
         lambda *a, **k: pl.orbiter_mod.OrbiterExit(False, None, None, ""),
     )
     # short_k/hedge_k values only matter for routing to the right canned BS price
     monkeypatch.setattr(
-        pl, "black_scholes_put",
+        pl,
+        "black_scholes_put",
         lambda S, K, T, r, sigma: 100.0 if K == 100 else 40.0,  # value = 60 -> hits static_sl
     )
     monkeypatch.setattr(
-        pl, "black_scholes_call",
+        pl,
+        "black_scholes_call",
         lambda S, K, T, r, sigma: 50.0 if K == 200 else 20.0,  # value = 30 -> no trigger
     )
     monkeypatch.setattr(pl, "_save_state", lambda state: None)
@@ -578,12 +642,20 @@ def _partial_exit_setup(monkeypatch):
         "sigma": 0.12,
         "qty": 75,
         "put": {
-            "opt_type": "PE", "short_k": 100, "hedge_k": 90,
-            "entry_credit": 30.0, "entry_short_ltp": 100.0, "dynamic_sl": 130.0,
+            "opt_type": "PE",
+            "short_k": 100,
+            "hedge_k": 90,
+            "entry_credit": 30.0,
+            "entry_short_ltp": 100.0,
+            "dynamic_sl": 130.0,
         },
         "call": {
-            "opt_type": "CE", "short_k": 200, "hedge_k": 210,
-            "entry_credit": 30.0, "entry_short_ltp": 50.0, "dynamic_sl": 65.0,
+            "opt_type": "CE",
+            "short_k": 200,
+            "hedge_k": 210,
+            "entry_credit": 30.0,
+            "entry_short_ltp": 50.0,
+            "dynamic_sl": 65.0,
         },
     }
     return {"orbiter_position": pos}
@@ -619,7 +691,8 @@ def test_full_exit_both_legs_labeled_fully_closed(monkeypatch):
     state = _partial_exit_setup(monkeypatch)
     # Force the call leg's own SL to also trigger this time (200 -> SL-crossing value)
     monkeypatch.setattr(
-        pl, "black_scholes_call",
+        pl,
+        "black_scholes_call",
         lambda S, K, T, r, sigma: 100.0 if K == 200 else 20.0,  # value = 80 -> hits static_sl (60)
     )
     result = pl._check_exit_orbiter(state, date(2026, 7, 22), datetime(2026, 7, 22, 11, 0))
@@ -641,21 +714,27 @@ def test_live_mode_partial_exit_also_preserves_surviving_leg(monkeypatch):
         def get_quotes(self, exchange, token):
             self.calls.append(("get_quotes", {"exchange": exchange, "token": token}))
             prices = {
-                "PSHORT": "100.0", "PHEDGE": "40.0",  # put value = 60 -> hits static_sl(60)
-                "CSHORT": "50.0", "CHEDGE": "20.0",    # call value = 30 -> no trigger
+                "PSHORT": "100.0",
+                "PHEDGE": "40.0",  # put value = 60 -> hits static_sl(60)
+                "CSHORT": "50.0",
+                "CHEDGE": "20.0",  # call value = 30 -> no trigger
             }
             return {"stat": "Ok", "lp": prices[token], "token": token, "exch": exchange}
 
     monkeypatch.setattr(pl, "LIVE_ENABLED", True)
     monkeypatch.setattr(
-        pl, "combined_daily_closes",
+        pl,
+        "combined_daily_closes",
         lambda index: pd.Series([24000.0], index=[date(2026, 7, 22)]),
     )
     api = TwoLegApi()
     monkeypatch.setattr(pl, "_shoonya_session", lambda: api)
-    monkeypatch.setattr(pl.orbiter_mod, "_read_enriched_row", lambda index, today: {"atr_daily": None})
     monkeypatch.setattr(
-        pl.orbiter_mod, "orbiter_tp_check",
+        pl.orbiter_mod, "_read_enriched_row", lambda index, today: {"atr_daily": None}
+    )
+    monkeypatch.setattr(
+        pl.orbiter_mod,
+        "orbiter_tp_check",
         lambda *a, **k: pl.orbiter_mod.OrbiterExit(False, None, None, ""),
     )
     monkeypatch.setattr(pl, "_save_state", lambda state: None)
@@ -668,8 +747,12 @@ def test_live_mode_partial_exit_also_preserves_surviving_leg(monkeypatch):
         "sigma": 0.12,
         "qty": 75,
         "put": {
-            "opt_type": "PE", "short_k": 100, "hedge_k": 90,
-            "entry_credit": 30.0, "entry_short_ltp": 100.0, "dynamic_sl": 130.0,
+            "opt_type": "PE",
+            "short_k": 100,
+            "hedge_k": 90,
+            "entry_credit": 30.0,
+            "entry_short_ltp": 100.0,
+            "dynamic_sl": 130.0,
             "sl_order_ids": {},
             "legs": {
                 "short": {"exchange": "NFO", "tsym": "PUT_SHORT", "token": "PSHORT"},
@@ -677,8 +760,12 @@ def test_live_mode_partial_exit_also_preserves_surviving_leg(monkeypatch):
             },
         },
         "call": {
-            "opt_type": "CE", "short_k": 200, "hedge_k": 210,
-            "entry_credit": 30.0, "entry_short_ltp": 50.0, "dynamic_sl": 65.0,
+            "opt_type": "CE",
+            "short_k": 200,
+            "hedge_k": 210,
+            "entry_credit": 30.0,
+            "entry_short_ltp": 50.0,
+            "dynamic_sl": 65.0,
             "sl_order_ids": {},
             "legs": {
                 "short": {"exchange": "NFO", "tsym": "CALL_SHORT", "token": "CSHORT"},
@@ -712,8 +799,10 @@ def test_live_mode_failed_close_leg_stays_tracked_not_orphaned(monkeypatch):
         def get_quotes(self, exchange, token):
             self.calls.append(("get_quotes", {"exchange": exchange, "token": token}))
             prices = {
-                "PSHORT": "100.0", "PHEDGE": "40.0",   # put value = 60 -> hits static_sl(60)
-                "CSHORT": "100.0", "CHEDGE": "20.0",   # call value = 80 -> also hits static_sl(60)
+                "PSHORT": "100.0",
+                "PHEDGE": "40.0",  # put value = 60 -> hits static_sl(60)
+                "CSHORT": "100.0",
+                "CHEDGE": "20.0",  # call value = 80 -> also hits static_sl(60)
             }
             return {"stat": "Ok", "lp": prices[token], "token": token, "exch": exchange}
 
@@ -725,25 +814,36 @@ def test_live_mode_failed_close_leg_stays_tracked_not_orphaned(monkeypatch):
 
     monkeypatch.setattr(pl, "LIVE_ENABLED", True)
     monkeypatch.setattr(
-        pl, "combined_daily_closes",
+        pl,
+        "combined_daily_closes",
         lambda index: pd.Series([24000.0], index=[date(2026, 7, 22)]),
     )
     api = RejectPutCloseApi()
     monkeypatch.setattr(pl, "_shoonya_session", lambda: api)
-    monkeypatch.setattr(pl.orbiter_mod, "_read_enriched_row", lambda index, today: {"atr_daily": None})
     monkeypatch.setattr(
-        pl.orbiter_mod, "orbiter_tp_check",
+        pl.orbiter_mod, "_read_enriched_row", lambda index, today: {"atr_daily": None}
+    )
+    monkeypatch.setattr(
+        pl.orbiter_mod,
+        "orbiter_tp_check",
         lambda *a, **k: pl.orbiter_mod.OrbiterExit(False, None, None, ""),
     )
     monkeypatch.setattr(pl, "_save_state", lambda state: None)
     monkeypatch.setattr(pl, "_log_ledger", lambda event: None)
 
     pos = {
-        "index": "NIFTY", "expiry": "2026-08-04", "entry_ts": "2026-07-22T09:30:00",
-        "sigma": 0.12, "qty": 75,
+        "index": "NIFTY",
+        "expiry": "2026-08-04",
+        "entry_ts": "2026-07-22T09:30:00",
+        "sigma": 0.12,
+        "qty": 75,
         "put": {
-            "opt_type": "PE", "short_k": 100, "hedge_k": 90,
-            "entry_credit": 30.0, "entry_short_ltp": 100.0, "dynamic_sl": 130.0,
+            "opt_type": "PE",
+            "short_k": 100,
+            "hedge_k": 90,
+            "entry_credit": 30.0,
+            "entry_short_ltp": 100.0,
+            "dynamic_sl": 130.0,
             "sl_order_ids": {},
             "legs": {
                 "short": {"exchange": "NFO", "tsym": "PUT_SHORT", "token": "PSHORT"},
@@ -751,8 +851,12 @@ def test_live_mode_failed_close_leg_stays_tracked_not_orphaned(monkeypatch):
             },
         },
         "call": {
-            "opt_type": "CE", "short_k": 200, "hedge_k": 210,
-            "entry_credit": 30.0, "entry_short_ltp": 50.0, "dynamic_sl": 65.0,
+            "opt_type": "CE",
+            "short_k": 200,
+            "hedge_k": 210,
+            "entry_credit": 30.0,
+            "entry_short_ltp": 50.0,
+            "dynamic_sl": 65.0,
             "sl_order_ids": {},
             "legs": {
                 "short": {"exchange": "NFO", "tsym": "CALL_SHORT", "token": "CSHORT"},

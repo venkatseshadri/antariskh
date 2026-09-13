@@ -78,7 +78,7 @@ def test_INT_05_am_to_ceo_financial_format():
 
     r = generate_financial_report(
         {"day_pnl": 500, "net_pnl": 450, "day_fees": 50, "trade_count": 2},
-        {"ok": True, "pct_used": 50},
+        {"is_api_accepted": True, "pct_used": 50},
         {
             "overall_ok": True,
             "daily_ok": True,

@@ -13,6 +13,7 @@ sources themselves (those are separately covered: gate1_regime has its own
 tests, _orbiter_enter_legs has its own 25 tests in
 test_proton_live_broker_path.py).
 """
+
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -25,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import elements as el  # noqa: E402
 import proton_live as pl  # noqa: E402
+from elements.implementations.live_order_manager import LiveOrderManager  # noqa: E402
 from test_proton_live_broker_path import FakeApi  # noqa: E402
 
 TODAY = date(2026, 7, 20)
@@ -34,8 +36,14 @@ NOW = datetime(2026, 7, 20, 15, 25, 0)
 def _passing_row():
     """A Gate1/Gate3-passing enriched row (low ADX, wide CPR, normal PCR)."""
     return {
-        "adx": 15.0, "cpr_width_pct": 0.35, "cpr_width": None, "bb_width": 0.02,
-        "vwap": 24000.0, "pcr_total": 1.0, "atr": 20.0, "atr_daily": 20.0,
+        "adx": 15.0,
+        "cpr_width_pct": 0.35,
+        "cpr_width": None,
+        "bb_width": 0.02,
+        "vwap": 24000.0,
+        "pcr_total": 1.0,
+        "atr": 20.0,
+        "atr_daily": 20.0,
         "timestamp": "2026-07-20T15:25:00",
     }
 
@@ -57,22 +65,41 @@ def _patch_common(monkeypatch, row=None, api=FakeApi(), broker_session_raises=Fa
     monkeypatch.setattr(pl, "combined_daily_closes", lambda index: _closes())
     monkeypatch.setattr(pl, "trailing_rv", lambda closes, today: 0.15)
     monkeypatch.setattr(pl, "trailing_median_rv", lambda closes, today: 0.10)
-    monkeypatch.setattr(pl.orbiter_mod, "_read_enriched_row", lambda index, today: row or _passing_row())
-    monkeypatch.setattr(pl.orbiter_mod, "phase_machine_direction", lambda row, s0: "bull_put_spread")
+    monkeypatch.setattr(
+        pl.orbiter_mod, "_read_enriched_row", lambda index, today: row or _passing_row()
+    )
+    monkeypatch.setattr(
+        pl.orbiter_mod, "phase_machine_direction", lambda row, s0: "bull_put_spread"
+    )
     monkeypatch.setattr(pl.orbiter_mod, "gate2_strikes", lambda row, s0: FakeStrikeMap())
     monkeypatch.setattr(pl, "resolve_weekly_expiry", lambda index, now: date(2026, 7, 28))
     monkeypatch.setattr(
-        pl, "_orbiter_resolve_two_legs",
+        pl,
+        "_orbiter_resolve_two_legs",
         lambda expiry, s0, short_k, hedge_k, opt_type: {
-            "short": {"exchange": "NFO", "token": "1", "tsym": "X", "strike": short_k, "opt_type": opt_type},
-            "hedge": {"exchange": "NFO", "token": "2", "tsym": "Y", "strike": hedge_k, "opt_type": opt_type},
+            "short": {
+                "exchange": "NFO",
+                "token": "1",
+                "tsym": "X",
+                "strike": short_k,
+                "opt_type": opt_type,
+            },
+            "hedge": {
+                "exchange": "NFO",
+                "token": "2",
+                "tsym": "Y",
+                "strike": hedge_k,
+                "opt_type": opt_type,
+            },
         },
     )
     monkeypatch.setattr(pl, "_leg_ltp", lambda api, exchange, token: 50.0)
     monkeypatch.setattr(pl, "_nucleus_ceiling", lambda tier="T3_HYDROGEN": (10_000_000.0, None))
     if broker_session_raises:
+
         def _raise():
             raise AssertionError("broker session created after a gate should have short-circuited")
+
         monkeypatch.setattr(pl, "_shoonya_session", _raise)
     else:
         monkeypatch.setattr(pl, "_shoonya_session", lambda: api)
@@ -87,10 +114,12 @@ def _state():
 
 def test_vol_filter_short_circuits_before_reading_enriched_data_or_broker():
     """rv <= median must skip before ANY broker/enriched-data call."""
+
     def _boom(*a, **kw):
         raise AssertionError("should not be called — vol_filter must short-circuit first")
 
     import pytest as _pytest
+
     monkeypatch = _pytest.MonkeyPatch()
     try:
         monkeypatch.setattr(pl, "combined_daily_closes", lambda index: _closes())
@@ -145,7 +174,7 @@ def test_margin_floor_fails_refuses_entry(monkeypatch):
     # margin check only runs when LIVE_ENABLED (proton_live.py: no capital
     # check needed in paper mode) — this test targets that gated branch.
     monkeypatch.setattr(pl, "LIVE_ENABLED", True)
-    api = FakeApi(limits_resp={"cash": "1000", "collat": "0", "marginavailable": "1000"})
+    api = FakeApi(limits_resp={"stat": "Ok", "cash": "1000", "collateral": "0"})
     _patch_common(monkeypatch, api=api)
     result = pl._try_enter_orbiter(_state(), TODAY, NOW, force_index="NIFTY")
     assert result["action"] == "REFUSE_ENTRY"
@@ -182,7 +211,9 @@ def test_required_margin_bug_regression_put_side_no_longer_always_zero(monkeypat
     # way the 75-vs-65 bug it's regression-testing did.
     lot_size = pl.INDEX_CONFIG["NIFTY"]["lot_size"]
     expected_margin = 100 * lot_size
-    monkeypatch.setattr(pl, "_nucleus_ceiling", lambda tier="T3_HYDROGEN": (expected_margin - 1.0, None))
+    monkeypatch.setattr(
+        pl, "_nucleus_ceiling", lambda tier="T3_HYDROGEN": (expected_margin - 1.0, None)
+    )
     blocked = pl._try_enter_orbiter(_state(), TODAY, NOW, force_index="NIFTY")
     assert blocked["action"] == "REFUSE_ENTRY"
     assert blocked["reason"] == "nucleus_ceiling_check_failed"
@@ -194,7 +225,10 @@ def test_nucleus_missing_falls_back_to_broker_margin_check(monkeypatch):
     monkeypatch.setattr(pl, "_nucleus_ceiling", lambda tier="T3_HYDROGEN": (None, "NO_FILE"))
     result = pl._try_enter_orbiter(_state(), TODAY, NOW, force_index="NIFTY")
     # margin is fine (FakeApi default: 100000 available) -> should proceed past the fallback
-    assert result["action"] != "REFUSE_ENTRY" or result.get("reason") != "nucleus_missing_fallback_margin_check_failed"
+    assert (
+        result["action"] != "REFUSE_ENTRY"
+        or result.get("reason") != "nucleus_missing_fallback_margin_check_failed"
+    )
 
 
 def test_nucleus_missing_and_margin_also_fails_refuses_entry(monkeypatch):
@@ -246,14 +280,19 @@ def test_full_success_live_calls_orbiter_enter_legs_and_saves_state(monkeypatch,
     order-placement call, then persists state on success."""
     monkeypatch.setattr(pl, "LIVE_ENABLED", True)
     monkeypatch.setattr(pl, "STATE_PATH", tmp_path / "state.json")
-    # elements.py's enter_side gates on WS fill-confirmation
+    # elements.py's enter_credit_spread gates on WS fill-confirmation
     # (elements.confirm_shoonya_fill) before falling back to a real
     # get_positions() check; the real function does a genuine SQLite read
     # keyed by norenordno and returns None for FakeApi's fake order numbers,
     # which would otherwise misreport this success path as a phantom fill.
     monkeypatch.setattr(
-        el, "confirm_shoonya_fill",
-        lambda norenordno, broker: {"norenordno": norenordno, "reporttype": "Fill", "status": "COMPLETE"},
+        LiveOrderManager,
+        "confirm_fill",
+        lambda self, norenordno, broker: {
+            "norenordno": norenordno,
+            "reporttype": "Fill",
+            "status": "COMPLETE",
+        },
     )
     api = FakeApi()
     _patch_common(monkeypatch, api=api)

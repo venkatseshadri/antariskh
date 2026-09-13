@@ -132,7 +132,7 @@ def test_AM_08_financial_report_ceo():
     from tools.am_tools import generate_financial_report
 
     pnl_data = {"day_pnl": 850, "net_pnl": 750, "day_fees": 100}
-    margin = {"ok": True, "pct_used": 45.0}
+    margin = {"is_api_accepted": True, "pct_used": 45.0}
     limits = {
         "overall_ok": True,
         "daily_ok": True,
@@ -162,7 +162,7 @@ def test_AM_09_financial_report_unhealthy():
     }
     report = generate_financial_report(
         {"day_pnl": -4000, "net_pnl": -4100, "day_fees": 100},
-        {"ok": True, "pct_used": 50.0},
+        {"is_api_accepted": True, "pct_used": 50.0},
         limits,
     )
     assert report["overall_healthy"] is False

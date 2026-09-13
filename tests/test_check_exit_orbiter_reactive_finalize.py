@@ -2,7 +2,7 @@
 check — added 2026-08-08. Proton+'s orbiter exit path had NO equivalent of
 monthly_ic_pilot_orbiter.py's resting_sl_fired_unreconciled at all before
 this: a broker-fired short leg fell straight through to the normal PT/SL
-price-comparison logic, which would then try _orbiter_exit_side (buy back
+price-comparison logic, which would then try _orbiter_exit_credit_spread (buy back
 a short that's already flat) -- a real order the broker would reject,
 silently stranding the hedge with no halt, no alert, retried and failing
 every subsequent tick forever. This file locks down both branches: halt
@@ -65,8 +65,8 @@ def test_broker_fired_short_not_reactively_closed_halts(monkeypatch):
     assert state["stranded_legs"]["reason"] == "resting_sl_fired_unreconciled"
 
 
-def test_reactively_closed_short_finalizes_via_exit_side_idempotent_skip(monkeypatch):
-    """No real order is placed -- _orbiter_exit_side is still called (every
+def test_reactively_closed_short_finalizes_via_exit_credit_spread_idempotent_skip(monkeypatch):
+    """No real order is placed -- _orbiter_exit_credit_spread is still called (every
     exited side goes through it), but both legs are pre-marked closed so
     its own already-tested idempotent skip logic makes it a no-op."""
     api = FakeApi(positions_resp=[])

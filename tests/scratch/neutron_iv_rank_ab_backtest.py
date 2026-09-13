@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 
 from backtester import black_scholes_call, black_scholes_put
-from monthly_ic_pilot import (
+from neutron.archive.monthly_ic_pilot import (
     combined_daily_closes,
     RISK_FREE_RATE,
     STRIKE_GAP,

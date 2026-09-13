@@ -343,7 +343,7 @@ def test_AO_11_all_36_tools_span_integrity():
     results.append(r)
     r = t19(500, 1000, 50000)
     results.append(r)
-    r = t20({"day_pnl": 500}, {"ok": True}, {"overall_ok": True})
+    r = t20({"day_pnl": 500}, {"is_api_accepted": True}, {"overall_ok": True})
     results.append(r)
     r = t21(150000, 100000, 50000, 100)
     results.append(r)
@@ -626,7 +626,7 @@ def test_AO_20_full_company_execution_graph():
 
     pnl = track_cumulative_pnl([{"pnl": 850, "fees": 100}], "2026-05-12")
     limits = check_capital_limits(pnl["day_pnl"], pnl["day_pnl"], free_cash=50000)
-    fin_report = generate_financial_report(pnl, {"ok": True, "pct_used": 40}, limits)
+    fin_report = generate_financial_report(pnl, {"is_api_accepted": True, "pct_used": 40}, limits)
     assert limits["overall_ok"]
 
     # PA: review

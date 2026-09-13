@@ -6,7 +6,7 @@ Verifies: conf files exist, required vars present, scripts source them.
 import subprocess
 from pathlib import Path
 
-OUROBOROS_DIR = Path("/home/trading_ceo/ouroboros")
+OUROBOROS_DIR = Path("/home/trading_ceo/projects/ouroboros")
 PROJECTS_DIR = OUROBOROS_DIR / "projects"
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -29,7 +29,7 @@ REQUIRED_CONF_VARS = [
 
 
 def test_ouroboros_dir_exists():
-    print("\n  C.1  /home/trading_ceo/ouroboros/ exists")
+    print("\n  C.1  /home/trading_ceo/projects/ouroboros/ exists")
     (ok if OUROBOROS_DIR.is_dir() else fail)(str(OUROBOROS_DIR))
 
 

@@ -1,5 +1,5 @@
 import sqlite3, time
-p='/home/trading_ceo/python-trader/varaha/data/capture_nifty.sqlite'
+p='/home/trading_ceo/projects/varaha/data/capture_nifty.sqlite'
 def stats():
     c=sqlite3.connect(p); 
     n=c.execute("select count(*) from option_prices").fetchone()[0]

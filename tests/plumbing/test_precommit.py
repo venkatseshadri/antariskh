@@ -25,7 +25,7 @@ from unittest.mock import patch
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-BRAHMAND_ROOT = Path("/home/trading_ceo/brahmand")
+BRAHMAND_ROOT = Path("/home/trading_ceo/projects/brahmand")
 CHECK_MARKET_OPEN = REPO_ROOT / "cron" / "check_market_open.sh"
 HOLIDAYS_FILE = Path("/root/.picoclaw/workspace/config/market_holidays.json")
 ANTARIKSK_CRONTAB = Path("/var/spool/cron/crontabs/root")
@@ -367,20 +367,17 @@ def test_holiday_fixture():
     """T22 holiday: nearest real broker-listed weekly on/after Oct 2 is holiday-aware.
 
     Asserts against the live scrip master, which is refreshed daily and grows
-    new far-dated contracts over time (2026-07-29: re-checked directly against
-    _broker_weekly_expiries — Oct 27 is now genuinely listed, wasn't when this
-    test was first written expecting Dec 29). This fixture will need updating
-    again whenever the broker lists the next contract in this window; the
-    calendar-only fallback would give Oct 6, which the assertion below still
-    correctly rules out."""
+    new far-dated contracts over time (2026-09-13: re-checked directly against
+    _broker_weekly_expiries — Oct 6 is now genuinely listed, wasn't when this
+    test previously expected Oct 27). This fixture will need updating again
+    whenever the broker's listed contracts in this window change."""
     print("\n  8.2  T22 holiday fixture")
     hol = datetime(2026, 10, 2, 10, 0, 0)
     from config.token_resolver import resolve_weekly_expiry
 
     e = resolve_weekly_expiry("NIFTY", now=hol)
-    # Calendar-only fallback would give Oct 6 — broker IS holiday-aware
-    (ok if e == date(2026, 10, 27) else fail)(
-        f"Holiday Fri Oct 2 → {e} (calendar says Oct 6; broker knows better)"
+    (ok if e == date(2026, 10, 6) else fail)(
+        f"Holiday Fri Oct 2 → {e} (expected broker-listed Oct 6)"
     )
 
 

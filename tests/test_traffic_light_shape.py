@@ -14,8 +14,15 @@ from pathlib import Path
 
 def _load_entry_tools():
     path = Path(__file__).parent.parent / "tools" / "entry_tools.py"
-    spec = importlib.util.spec_from_file_location("antariksh_entry_tools", path)
+    repo_root = str(path.parent.parent)
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    spec = importlib.util.spec_from_file_location("tools.entry_tools", path)
     mod = importlib.util.module_from_spec(spec)
+    sys.modules["tools.entry_tools"] = mod
+    import tools as _tools_pkg
+
+    _tools_pkg.entry_tools = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -27,8 +34,15 @@ def main() -> int:
     # Bullish-continuation day in the REAL get_live_candles string shape
     # (higher TFs GREEN, lower TFs RED → green_weight 6.25 (60m+240m+1440m) → BULLISH_CONTINUATION;
     # deliberately NOT all-green, which is MOMENTUM_PEAK = exhaustion, score 0)
-    bull_colors = {"1m": "RED", "5m": "RED", "15m": "RED",
-                   "30m": "RED", "60m": "GREEN", "240m": "GREEN", "1440m": "GREEN"}
+    bull_colors = {
+        "1m": "RED",
+        "5m": "RED",
+        "15m": "RED",
+        "30m": "RED",
+        "60m": "GREEN",
+        "240m": "GREEN",
+        "1440m": "GREEN",
+    }
     et.get_live_candles = lambda index="NIFTY", lookback_bars=360: {
         "latest_1m": {"open": 100, "close": 101, "timestamp": "2026-06-11 10:00:00"},
         "candles_by_tf": dict(bull_colors),
@@ -41,14 +55,15 @@ def main() -> int:
 
     res = et.score_traffic_light_redis("NIFTY")
     if res["signal"] != "BULLISH":
-        failures.append(f"bullish-continuation day scored {res['signal']} (expected "
-                        f"BULLISH) — string candles ignored again? {res['reasoning']}")
+        failures.append(
+            f"bullish-continuation day scored {res['signal']} (expected "
+            f"BULLISH) — string candles ignored again? {res['reasoning']}"
+        )
 
     # All-RED day
     et.get_live_candles = lambda index="NIFTY", lookback_bars=360: {
         "latest_1m": {"open": 101, "close": 100, "timestamp": "2026-06-11 10:00:00"},
-        "candles_by_tf": {tf: "RED" for tf in
-                          ["1m", "5m", "15m", "30m", "60m", "240m", "1440m"]},
+        "candles_by_tf": {tf: "RED" for tf in ["1m", "5m", "15m", "30m", "60m", "240m", "1440m"]},
         "n_bars": 100,
     }
     res = et.score_traffic_light_redis("NIFTY")

@@ -308,20 +308,20 @@ class GenericTrader:
         result = {"cancel": None, "replace": None}
         if old_ordno:
             c = self.cancel_order(old_ordno)
-            result["cancel"] = {"ok": c.ok, "raw": c.raw}
-            if not c.ok:
+            result["cancel"] = {"ok": c.is_api_accepted, "raw": c.raw_json_response}
+            if not c.is_api_accepted:
                 result["stage"] = "failed_cancel_old_sl"
                 return result
         r = self.place_resting_sl(action, exchange, tsym, qty, new_trigger, remarks=f"{remarks_prefix}_SL_replace")
-        result["replace"] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw}
-        if not r.ok:
+        result["replace"] = {"ok": r.is_api_accepted, "norenordno": r.broker_order_id, "raw": r.raw_json_response}
+        if not r.is_api_accepted:
             r2 = self.place_resting_sl(
                 action, exchange, tsym, qty, new_trigger, remarks=f"{remarks_prefix}_SL_replace_retry",
             )
-            result["replace_retry"] = {"ok": r2.ok, "norenordno": r2.norenordno, "raw": r2.raw}
-            r = r2 if r2.ok else r
-        result["new_ordno"] = r.norenordno if r.ok else None
-        result["stage"] = "complete" if r.ok else "failed_replace"
+            result["replace_retry"] = {"ok": r2.is_api_accepted, "norenordno": r2.broker_order_id, "raw": r2.raw_json_response}
+            r = r2 if r2.is_api_accepted else r
+        result["new_ordno"] = r.broker_order_id if r.is_api_accepted else None
+        result["stage"] = "complete" if r.is_api_accepted else "failed_replace"
         return result
 
 
@@ -437,9 +437,9 @@ class OptionsTrader(DerivativesTrader):
             BUY, leg["exchange"], leg["tsym"], qty,
             entry_prices.get("hedge", side["entry_credit"]), remarks=f"{remarks_prefix}_hedge", token=leg["token"],
         )
-        fc = self.confirm_fill(r.norenordno)
-        result["orders"]["hedge"] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw, "fill_confirmation": fc}
-        if not r.ok or fill_rejected(fc):
+        fc = self.confirm_fill(r.broker_order_id)
+        result["orders"]["hedge"] = {"ok": r.is_api_accepted, "norenordno": r.broker_order_id, "raw": r.raw_json_response, "fill_confirmation": fc}
+        if not r.is_api_accepted or fill_rejected(fc):
             result["stage"] = "failed_hedge"
             return result
 
@@ -448,9 +448,9 @@ class OptionsTrader(DerivativesTrader):
             SELL, leg["exchange"], leg["tsym"], qty,
             entry_prices.get("short", side["entry_short_ltp"]), remarks=f"{remarks_prefix}_short", token=leg["token"],
         )
-        fc_short = self.confirm_fill(r.norenordno)
-        result["orders"]["short"] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw, "fill_confirmation": fc_short}
-        if not r.ok or fill_rejected(fc_short):
+        fc_short = self.confirm_fill(r.broker_order_id)
+        result["orders"]["short"] = {"ok": r.is_api_accepted, "norenordno": r.broker_order_id, "raw": r.raw_json_response, "fill_confirmation": fc_short}
+        if not r.is_api_accepted or fill_rejected(fc_short):
             result["stage"] = "failed_short_hedge_live"
             return result
 
@@ -474,8 +474,8 @@ class OptionsTrader(DerivativesTrader):
         r = self.place_resting_sl(
             BUY, leg["exchange"], leg["tsym"], qty, side["dynamic_sl"], remarks=f"{remarks_prefix}_SL_short",
         )
-        result["sl_orders"]["short"] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw}
-        if not r.ok:
+        result["sl_orders"]["short"] = {"ok": r.is_api_accepted, "norenordno": r.broker_order_id, "raw": r.raw_json_response}
+        if not r.is_api_accepted:
             result["stage"] = "complete_but_sl_failed"
         if result["stage"] is None:
             result["stage"] = "complete"
@@ -504,12 +504,12 @@ class OptionsTrader(DerivativesTrader):
                 result["stage"] = f"failed_close_{leg_name}_no_price"
                 return result
             r = self.place_leg(action, leg["exchange"], leg["tsym"], qty, price, remarks=f"{remarks_prefix}_CLOSE_{leg_name}", token=leg["token"])
-            fc = self.confirm_fill(r.norenordno)
-            result["orders"][leg_name] = {"ok": r.ok, "norenordno": r.norenordno, "raw": r.raw, "fill_confirmation": fc}
-            if not r.ok or fill_rejected(fc):
+            fc = self.confirm_fill(r.broker_order_id)
+            result["orders"][leg_name] = {"ok": r.is_api_accepted, "norenordno": r.broker_order_id, "raw": r.raw_json_response, "fill_confirmation": fc}
+            if not r.is_api_accepted or fill_rejected(fc):
                 result["stage"] = f"failed_close_{leg_name}"
                 return result
-            already_closed[leg_name] = r.norenordno or True
+            already_closed[leg_name] = r.broker_order_id or True
         result["stage"] = "complete"
         return result
 
@@ -565,16 +565,16 @@ class OptionsTrader(DerivativesTrader):
 
         if leg_name == "short" and side.get("sl_order_ids", {}).get("short"):
             c = self.cancel_order(side["sl_order_ids"]["short"])
-            result["sl_cancel"] = {"ok": c.ok, "raw": c.raw}
+            result["sl_cancel"] = {"ok": c.is_api_accepted, "raw": c.raw_json_response}
 
         close_price = new_leg.get("_close_price")
         r = self.place_leg(
             close_action, old_leg["exchange"], old_leg["tsym"], qty, close_price,
             remarks=f"{remarks_prefix}_ROLL_CLOSE_{leg_name}", token=old_leg["token"],
         )
-        fc = self.confirm_fill(r.norenordno)
-        result["close"] = {"ok": r.ok, "norenordno": r.norenordno, "fill_confirmation": fc}
-        if not r.ok or fill_rejected(fc):
+        fc = self.confirm_fill(r.broker_order_id)
+        result["close"] = {"ok": r.is_api_accepted, "norenordno": r.broker_order_id, "fill_confirmation": fc}
+        if not r.is_api_accepted or fill_rejected(fc):
             result["stage"] = f"failed_close_{leg_name}"
             return result
 
@@ -583,9 +583,9 @@ class OptionsTrader(DerivativesTrader):
             open_action, new_leg["exchange"], new_leg["tsym"], qty, open_price,
             remarks=f"{remarks_prefix}_ROLL_OPEN_{leg_name}", token=new_leg["token"],
         )
-        fc = self.confirm_fill(r.norenordno)
-        result["open"] = {"ok": r.ok, "norenordno": r.norenordno, "fill_confirmation": fc}
-        if not r.ok or fill_rejected(fc):
+        fc = self.confirm_fill(r.broker_order_id)
+        result["open"] = {"ok": r.is_api_accepted, "norenordno": r.broker_order_id, "fill_confirmation": fc}
+        if not r.is_api_accepted or fill_rejected(fc):
             result["stage"] = f"failed_open_{leg_name}_stranded_leg"
             return result
 
@@ -605,8 +605,8 @@ class OptionsTrader(DerivativesTrader):
                 BUY, side["legs"]["short"]["exchange"], side["legs"]["short"]["tsym"], qty, side["dynamic_sl"],
                 remarks=f"{remarks_prefix}_ROLL_SL",
             )
-            result["new_sl"] = {"ok": sl_r.ok, "norenordno": sl_r.norenordno}
-            side["sl_order_ids"] = {"short": sl_r.norenordno if sl_r.ok else None}
+            result["new_sl"] = {"ok": sl_r.is_api_accepted, "norenordno": sl_r.broker_order_id}
+            side["sl_order_ids"] = {"short": sl_r.broker_order_id if sl_r.is_api_accepted else None}
 
         result["stage"] = "complete"
         return result

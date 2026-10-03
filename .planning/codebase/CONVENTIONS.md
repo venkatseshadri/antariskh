@@ -1,7 +1,7 @@
 # Antariksh Code Conventions
 
 **Generated:** 2026-05-09  
-**Scope:** All Python files under `/home/trading_ceo/antariksh/`
+**Scope:** All Python files under `/home/trading_ceo/projects/antariksh/`
 
 ---
 

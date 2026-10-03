@@ -72,11 +72,11 @@ def token_refresh_status() -> Dict:
         }
 
     # Real check — look for token files in sibling project
-    cred_path = Path("/home/trading_ceo/python-trader/Shoonya_oAuthAPI-py/cred.yml")
+    cred_path = Path("/home/trading_ceo/projects/python-trader/Shoonya_oAuthAPI-py/cred.yml")
     fttoken_paths = [
-        Path("/home/trading_ceo/python-trader/tokens.json"),
-        Path("/home/trading_ceo/python-trader/FlattradeApi/tokens.json"),
-        Path("/home/trading_ceo/python-trader/FlattradeApi-py/tokens.json"),
+        Path("/home/trading_ceo/projects/python-trader/tokens.json"),
+        Path("/home/trading_ceo/projects/python-trader/FlattradeApi/tokens.json"),
+        Path("/home/trading_ceo/projects/python-trader/FlattradeApi-py/tokens.json"),
     ]
     fttoken_path = None
     for p in fttoken_paths:
@@ -177,7 +177,7 @@ def data_capture_health() -> Dict:
         issues.append(f"Penguin: {penguin['evidence']}")
 
     duckdb_paths = list(
-        Path("/home/trading_ceo/python-trader/varaha/data").glob("varaha_data*.duckdb")
+        Path("/home/trading_ceo/projects/varaha/data").glob("varaha_data*.duckdb")
     )
     if duckdb_paths:
         latest = max(duckdb_paths, key=lambda p: p.stat().st_mtime)
@@ -248,7 +248,7 @@ def penguin_capture_health() -> Dict:
     from datetime import date
 
     today = date.today().isoformat()
-    data_dir = Path("/home/trading_ceo/python-trader/varaha/data")
+    data_dir = Path("/home/trading_ceo/projects/varaha/data")
     total_rows = 0
     for inst in ["nifty", "sensex", "mcx"]:
         db_path = data_dir / f"capture_{inst}.sqlite"

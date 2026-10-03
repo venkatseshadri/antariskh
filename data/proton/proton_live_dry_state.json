@@ -1,0 +1,39 @@
+{
+  "open_position": null,
+  "orbiter_position": {
+    "index": "NIFTY",
+    "entry_date": "2026-07-20",
+    "entry_ts": "2026-07-20T15:25:00",
+    "expiry": "2026-07-28",
+    "structure": "bull_put_spread",
+    "phase": "DIRECTIONAL_ANCHOR",
+    "spot_entry": 24029.0,
+    "sigma": 0.15,
+    "qty": 65,
+    "put": {
+      "short_k": 24000,
+      "hedge_k": 23900,
+      "opt_type": "PE",
+      "entry_credit": 0.0,
+      "entry_short_ltp": 50.0,
+      "dynamic_sl": 67.5,
+      "legs": {
+        "short": {
+          "exchange": "NFO",
+          "token": "1",
+          "tsym": "X",
+          "strike": 24000,
+          "opt_type": "PE"
+        },
+        "hedge": {
+          "exchange": "NFO",
+          "token": "2",
+          "tsym": "Y",
+          "strike": 23900,
+          "opt_type": "PE"
+        }
+      }
+    },
+    "call": null
+  }
+}

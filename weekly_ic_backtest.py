@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 from datetime import timedelta
 
-from monthly_ic_pilot import (
+from neutron.archive.monthly_ic_pilot import (
     _historical_daily_closes, trailing_rv, trailing_median_rv, _combo_value,
     WING, SL_MULT, PT_FRAC, RISK_FREE_RATE, STRIKE_GAP, LOT_SIZE,
 )

@@ -5,7 +5,7 @@
 
 set -e  # Exit on error
 
-PROJECT_ROOT="/home/trading_ceo/antariksh"
+PROJECT_ROOT="/home/trading_ceo/projects/antariksh"
 LOG_DIR="$PROJECT_ROOT/logs"
 SCRIPT="$PROJECT_ROOT/phase1_mvs.py"
 

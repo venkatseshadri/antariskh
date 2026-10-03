@@ -15,7 +15,7 @@ import os, sys, subprocess, json
 from pathlib import Path
 from datetime import datetime
 
-PROJECT = Path("/home/trading_ceo/antariksh")
+PROJECT = Path("/home/trading_ceo/projects/antariksh")
 CONTEXT = PROJECT / "CONTEXT.md"
 
 
@@ -101,9 +101,9 @@ Branch: `{branch}` | Live data: {live}
 
 ## Locations
 ```
-/home/trading_ceo/antariksh/              ← Antariksh
-/home/trading_ceo/python-trader/varaha/   ← Varaha (DuckDB capture)
-/home/trading_ceo/python-trader/Shoonya_oAuthAPI-py/  ← Shoonya API
+/home/trading_ceo/projects/antariksh/              ← Antariksh
+/home/trading_ceo/projects/varaha/   ← Varaha (DuckDB capture)
+/home/trading_ceo/projects/python-trader/Shoonya_oAuthAPI-py/  ← Shoonya API
 ```
 GitHub: `github.com/venkatseshadri/antariskh`
 

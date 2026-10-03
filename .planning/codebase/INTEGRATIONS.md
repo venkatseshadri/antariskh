@@ -11,7 +11,7 @@
 
 **Definition:** `broker_manager.py:32-65` (class), `broker_manager.py:126-151` (API init)
 
-**Library:** `api_helper.NorenApiPy` from sibling directory `/home/trading_ceo/python-trader/Shoonya_oAuthAPI-py/`
+**Library:** `api_helper.NorenApiPy` from sibling directory `/home/trading_ceo/projects/python-trader/Shoonya_oAuthAPI-py/`
 
 **Authentication:** OAuth header injection using credentials from `python-trader/Shoonya_oAuthAPI-py/cred.yml`
 - Token type: `Access_token`, `UID`, `Account_ID` (YAML file)

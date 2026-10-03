@@ -1,7 +1,7 @@
 # Antariksh Testing Patterns
 
 **Generated:** 2026-05-09  
-**Scope:** All tests under `/home/trading_ceo/antariksh/tests/` + sibling test files
+**Scope:** All tests under `/home/trading_ceo/projects/antariksh/tests/` + sibling test files
 
 ---
 
@@ -23,7 +23,7 @@ No `pytest.ini`, `pyproject.toml`, `setup.cfg`, or `conftest.py` exists in the r
 
 ### Full suite (32 scenario tests)
 ```bash
-cd /home/trading_ceo/antariksh && bash tests/run_all.sh
+cd /home/trading_ceo/projects/antariksh && bash tests/run_all.sh
 ```
 This script (`tests/run_all.sh:1-16`):
 1. Exports `ANTARIKSH_MOCK_MODE=1`, sets `PYTHONPATH`

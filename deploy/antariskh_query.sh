@@ -4,7 +4,7 @@
 # Routes to correct crew via orchestrator + DeepSeek + Ralph PRD check.
 
 QUERY="$*"
-ANTARIKSH_DIR="/home/trading_ceo/antariksh"
+ANTARIKSH_DIR="/home/trading_ceo/projects/antariksh"
 
 if [ -z "$QUERY" ]; then
     echo "Usage: antariskh_query.sh <your trading question>"

@@ -182,7 +182,7 @@ per-issue progress file:
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-cd /home/trading_ceo/antariksh
+cd /home/trading_ceo/projects/antariksh
 REPO=venkatseshadri/antariskh
 
 # PICK + CLAIM exactly ONE issue (never two — context overload, see §1)
@@ -224,12 +224,12 @@ push, then set ds:done and comment the §6 summary. Do NOT close or self-approve
 ```cron
 # DeepSeek build loop — every 15 min, every day (sim/recorded data, not live ticks → 7 days OK).
 # Per-day cap + per-run timeout live inside the wrapper; flock = singleton.
-*/15 9-22 * * *  trading_ceo  /usr/bin/flock -n /home/trading_ceo/antariksh/locks/ds_ralph.lock \
-    /home/trading_ceo/antariksh/cron/ds_ralph_loop.sh >> logs/ds_ralph.log 2>&1
+*/15 9-22 * * *  trading_ceo  /usr/bin/flock -n /home/trading_ceo/projects/antariksh/locks/ds_ralph.lock \
+    /home/trading_ceo/projects/antariksh/cron/ds_ralph_loop.sh >> logs/ds_ralph.log 2>&1
 
 # Claude review loop — every 20 min, every day. Picks up ds:done, reviews, labels. Never closes.
-*/20 9-22 * * *  trading_ceo  /usr/bin/flock -n /home/trading_ceo/antariksh/locks/claude_review.lock \
-    /home/trading_ceo/antariksh/cron/claude_review_loop.sh >> logs/claude_review.log 2>&1
+*/20 9-22 * * *  trading_ceo  /usr/bin/flock -n /home/trading_ceo/projects/antariksh/locks/claude_review.lock \
+    /home/trading_ceo/projects/antariksh/cron/claude_review_loop.sh >> logs/claude_review.log 2>&1
 ```
 - **Every day** (not M–F): the loop builds + tests against PORCUPINE sim/recorded data, so it
   doesn't need live market hours. E1/E5 especially are weekend-friendly.

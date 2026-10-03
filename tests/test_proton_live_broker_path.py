@@ -82,8 +82,8 @@ LEG = {"exchange": "NFO", "token": "12345", "tsym": "NIFTY28JUL26P24250"}
 def test_place_leg_success_returns_ok_result_with_orderno():
     api = FakeApi()
     r = pl.place_leg(api, pl.BUY, "NFO", "NIFTY28JUL26P24250", 75, 100.0, remarks="TEST")
-    assert r.is_api_accepted is True
-    assert r.broker_order_id == "ORD1"
+    assert r.ok is True
+    assert r.norenordno == "ORD1"
     call_name, kwargs = api.calls[0]
     assert call_name == "place_order"
     assert kwargs["buy_or_sell"] == pl.BUY
@@ -104,14 +104,14 @@ def test_place_leg_sell_prices_below_ltp():
 def test_place_leg_broker_rejection_is_not_ok():
     api = FakeApi(place_order_resp={"stat": "Not_Ok", "emsg": "insufficient margin"})
     r = pl.place_leg(api, pl.BUY, "NFO", "X", 75, 100.0, remarks="TEST")
-    assert r.is_api_accepted is False
-    assert r.broker_order_id is None
+    assert r.ok is False
+    assert r.norenordno is None
 
 
 def test_place_resting_sl_trigger_and_limit_above_entry_for_short_cover():
     api = FakeApi()
     r = pl.place_resting_sl(api, pl.BUY, "NFO", "X", 75, trigger_price=200.0, remarks="TEST")
-    assert r.is_api_accepted is True
+    assert r.ok is True
     _, kwargs = api.calls[0]
     assert kwargs["price_type"] == pl.SL_LIMIT
     assert kwargs["trigger_price"] == 200.0
@@ -122,7 +122,7 @@ def test_place_resting_sl_trigger_and_limit_above_entry_for_short_cover():
 def test_cancel_order_passes_through_orderno():
     api = FakeApi()
     r = pl.cancel_order(api, "ORD1")
-    assert r.is_api_accepted is True
+    assert r.ok is True
     _, kwargs = api.calls[0]
     assert kwargs["orderno"] == "ORD1"
 
@@ -224,6 +224,20 @@ def _legs_raw():
     }
 
 
+def _filled_positions_resp(qty=75):
+    """Real broker position state matching _legs_raw() after a genuine
+    fill -- hedge (BUY) is long +qty, short (SELL) is short -qty. Needed
+    because _verify_spread_fill's WS-fill-confirmation gate isn't satisfied
+    by FakeApi's bare place_order response, so it always falls through to
+    the real get_positions() check (elements/traders/credit_spread_trader.py
+    ~line 283) -- without this, that check sees an empty book and reports
+    failed_phantom_fill_no_real_position even on a fully successful fill."""
+    return [
+        {"tsym": "NIFTY28JUL26P24150", "netqty": str(qty)},
+        {"tsym": "NIFTY28JUL26P24250", "netqty": str(-qty)},
+    ]
+
+
 def _entry_side(**overrides):
     side = {
         "legs": _legs_raw(),
@@ -250,11 +264,11 @@ def _mock_ws_fill_confirmed(monkeypatch):
 
 def test_orbiter_enter_legs_success_places_hedge_then_short_then_resting_sl(monkeypatch):
     _mock_ws_fill_confirmed(monkeypatch)
-    api = FakeApi()
+    api = FakeApi(positions_resp=_filled_positions_resp())
     result = pl._orbiter_enter_legs(api, _entry_side(), 75)
     assert result["stage"] == "complete"
-    assert result["orders"]["hedge"]["ok"] and result["orders"]["short"]["ok"]
-    assert result["sl_orders"]["short"]["ok"]
+    assert result["orders"]["hedge"]["is_api_accepted"] and result["orders"]["short"]["is_api_accepted"]
+    assert result["sl_orders"]["short"]["is_api_accepted"]
     # hedge (BUY) must go first among the actual order placements — you never
     # want a naked short live even briefly. enter_credit_spread also reads margin
     # (get_limits) before placing anything, so filter to place_order calls
@@ -284,7 +298,12 @@ def test_orbiter_enter_legs_stops_before_resting_sl_if_short_leg_fails():
 
     api = FakeApi(place_order_resp=scripted)
     result = pl._orbiter_enter_legs(api, _entry_side(), 75)
-    assert result["stage"] == "failed_short_hedge_live"
+    # credit_spread_trader.py now attempts to auto-reverse (sell back) the
+    # already-filled hedge when the short leg fails, rather than leaving a
+    # naked long live (safety improvement since this test was last updated).
+    # The scripted FakeApi fails every call past the first, so the reversal
+    # attempt (call 3) also fails -> failed_short_reversal_failed_stranded.
+    assert result["stage"] == "failed_short_reversal_failed_stranded"
     assert "short" not in result["sl_orders"]
 
 
@@ -306,11 +325,11 @@ def test_orbiter_enter_legs_flags_sl_failure_after_position_is_already_live(monk
             else {"stat": "Not_Ok"}
         )
 
-    api = FakeApi(place_order_resp=scripted)
+    api = FakeApi(place_order_resp=scripted, positions_resp=_filled_positions_resp())
     result = pl._orbiter_enter_legs(api, _entry_side(), 75)
     assert result["stage"] == "complete_but_sl_failed"
-    assert result["orders"]["hedge"]["ok"] and result["orders"]["short"]["ok"]
-    assert result["sl_orders"]["short"]["ok"] is False
+    assert result["orders"]["hedge"]["is_api_accepted"] and result["orders"]["short"]["is_api_accepted"]
+    assert result["sl_orders"]["short"]["is_api_accepted"] is False
 
 
 # ── _orbiter_exit_credit_spread (the actual live close sequence) ──────────────────
@@ -321,7 +340,7 @@ def test_orbiter_exit_credit_spread_cancels_resting_sl_then_closes_both_legs():
     side = {"legs": _legs_raw(), "sl_order_ids": {"short": "SLORD1"}}
     result = pl._orbiter_exit_credit_spread(api, side, 75, {"short": 55.0, "hedge": 35.0})
     assert result["stage"] == "complete"
-    assert result["sl_cancel"]["short"]["ok"] is True
+    assert result["sl_cancel"]["short"]["is_api_accepted"] is True
     call_names = [c[0] for c in api.calls]
     assert call_names[0] == "cancel_order"  # SL canceled before closing legs
     # short leg closes via BUY (buyback), hedge via SELL
@@ -385,9 +404,9 @@ def test_orbiter_exit_credit_spread_still_closes_legs_if_sl_cancel_fails():
     api = FakeApi(cancel_resp={"stat": "Not_Ok", "emsg": "order not found"})
     side = {"legs": _legs_raw(), "sl_order_ids": {"short": "SLORD1"}}
     result = pl._orbiter_exit_credit_spread(api, side, 75, {"short": 55.0, "hedge": 35.0})
-    assert result["sl_cancel"]["short"]["ok"] is False
+    assert result["sl_cancel"]["short"]["is_api_accepted"] is False
     assert result["stage"] == "complete"
-    assert result["orders"]["short"]["ok"] and result["orders"]["hedge"]["ok"]
+    assert result["orders"]["short"]["is_api_accepted"] and result["orders"]["hedge"]["is_api_accepted"]
 
 
 # ── _orbiter_price_side_broker ───────────────────────────────────────────

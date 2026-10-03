@@ -1,0 +1,33 @@
+{
+  "pool_total": 336155.95,
+  "buffer_reserved_inr": 50423.39,
+  "source": "live",
+  "updated_at": "2026-09-10T08:43:02.103706",
+  "rotation_active": false,
+  "tiers": {
+    "T1_ATOM": {
+      "ceiling_inr": 171439.53,
+      "real": true
+    },
+    "T2_PROTON": {
+      "ceiling_inr": 114293.02,
+      "real": false
+    },
+    "T3_HYDROGEN": {
+      "ceiling_inr": 114293.02,
+      "real": true
+    },
+    "T4_NEUTRON": {
+      "ceiling_inr": 114293.02,
+      "real": false
+    }
+  },
+  "broker_margin_metrics": {
+    "marginused": 76243.81,
+    "span": 12275.81,
+    "expo": 63968.0,
+    "peak_mar": 72613.15,
+    "cash": 229984.7,
+    "grcoll": 106171.25
+  }
+}

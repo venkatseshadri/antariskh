@@ -13,8 +13,8 @@
 #   Default (empty): only the hardcoded market-hours + position checks run.
 set -u
 
-REPO=/home/trading_ceo/antariksh
-BRAHMAND=/home/trading_ceo/brahmand
+REPO=/home/trading_ceo/projects/antariksh
+BRAHMAND=/home/trading_ceo/projects/brahmand
 REPO_URL=venkatseshadri/antariskh
 LEDGER="$BRAHMAND/data/order_ledger.json"
 GATE="$REPO/cron/check_market_hours.sh"

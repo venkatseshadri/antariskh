@@ -8,7 +8,10 @@ from pathlib import Path
 from crewai import Agent, Task, Crew, Process
 from crewai.llm import LLM
 from crewai.tools import tool
-from tools.entry_tools import query_trend as _query_trend
+try:
+    from tools.entry_tools import query_trend as _query_trend
+except ImportError:
+    from entry_tools import query_trend as _query_trend
 from dotenv import load_dotenv
 
 """

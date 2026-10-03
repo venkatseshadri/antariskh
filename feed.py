@@ -22,6 +22,7 @@ import re
 import time
 import yaml
 import logging
+import zmq
 from datetime import datetime, time as dtime, timezone, timedelta
 from pathlib import Path
 
@@ -57,6 +58,19 @@ LIVE_DIR.mkdir(parents=True, exist_ok=True)
 
 _1min_logs: dict = {}  # instrument → file handle
 _1min_logs_day: str = ""  # rotate at midnight
+
+# ── ZMQ IPC for FALCON ───────────────────────────────────────────────────────
+try:
+    _zmq_ctx = zmq.Context()
+    pub_ticks = _zmq_ctx.socket(zmq.PUB)
+    pub_ticks.bind("ipc:///tmp/falcon_ticks.ipc")
+    pub_orders = _zmq_ctx.socket(zmq.PUB)
+    pub_orders.bind("ipc:///tmp/falcon_orders.ipc")
+    log.info("ZMQ PUB sockets bound to /tmp/falcon_*.ipc")
+except Exception as e:
+    log.error(f"ZMQ init failed: {e}")
+    pub_ticks = None
+    pub_orders = None
 
 
 def load_instruments() -> dict:
@@ -313,6 +327,8 @@ def _write_order_update(msg: dict):
             ),
         )
         db.commit()
+        if pub_orders:
+            pub_orders.send_json(msg, zmq.NOBLOCK)
         log.info(
             f"ORDER_UPDATE norenordno={msg.get('norenordno')} "
             f"tsym={msg.get('tsym')} status={msg.get('status')} "
@@ -618,6 +634,64 @@ def _write_reactively_closed_marker(tier: str, context: dict, marker: dict) -> N
 register_sl_fired_handler("NEUTRON", _overnight_sl_fired_handler("NEUTRON", "NeutronTrader"))
 register_sl_fired_handler("PROTON", _overnight_sl_fired_handler("PROTON", "ProtonTrader"))
 register_sl_fired_handler("HYDROGEN", _overnight_sl_fired_handler("HYDROGEN", "HydrogenTrader"))
+
+
+# ── Strategy Morphing / Event-Driven Re-Anchoring (TACHYON) ─────────────────
+# NOT REACHABLE IN PRODUCTION YET. This handler is real and tested, but
+# nothing ever calls tracked_sl_registry.register(..., "TACHYON", ...) --
+# confirmed by reading photon/tachyon's own route_option()
+# (execution/managers/options/option_manager.py): it only prints and returns
+# True, it never calls a broker API and never produces a norenordno. Tachyon
+# has no real broker resting-SL placement anywhere yet (grep-confirmed
+# repo-wide: no NorenApiPy/place_order/norenordno reference exists in that
+# codebase at all), so there is no real SL fire event this can ever react to
+# in production -- this is the actual blocking gap for the feature, not
+# something faked here. Landed anyway (mirroring how the WS-reactive
+# mechanism itself once sat "NOT wired to a real handler yet" above, before
+# _api became module-level) so the reaction is ready the moment Tachyon
+# gains real broker SL placement and calls tracked_sl_registry.register().
+def _tachyon_sl_fired_handler(norenordno: str, msg: dict, context: dict) -> None:
+    """Mirrors _atom_sl_fired_handler's structure exactly: lazy cross-repo
+    import happens HERE, not at feed.py module load, so a broken/missing
+    Falcon checkout can only ever break this one reaction (caught by
+    _react_to_tracked_sl_fire's own try/except).
+
+    Falcon runs as its own long-running ZMQ-based process
+    (falcon/src/falcon/engine.py), separate from this daemon -- exactly like
+    ATOM's tier processes -- so there is no shared Python memory to call
+    into directly. Instead of waiting on that second process, this
+    instantiates a throwaway falcon.trade_manager.TradeManager right here,
+    hydrated straight from the same tachyon_active_trades table Falcon's own
+    DatabaseReader reads, and calls handle_leg_destroyed() directly using
+    THIS process's own already-authenticated broker session (_api) -- the
+    same "use feed.py's own live session, don't wait for a second process"
+    choice _atom_sl_fired_handler makes for ATOM.
+
+    `context` (opaque per tracked_sl_registry.py) is expected to carry:
+    ticker, profile_name (Tachyon's payload.strategy, the tachyon_active_
+    trades grouping key), and destroyed_symbol (the SL-fired leg's own
+    broker symbol) -- see falcon/src/falcon/trade_manager.py's
+    handle_leg_destroyed docstring for exactly how these are used."""
+    if _api is None:
+        log.warning(
+            f"TACHYON SL-fired handler: no authenticated session yet, skipping norenordno={norenordno}"
+        )
+        return
+    import sys
+
+    sys.path.insert(0, "/home/trading_ceo/projects/falcon/src")
+    from falcon.trade_manager import TradeManager
+    from falcon.data_reader import DatabaseReader
+
+    trader = TradeManager(broker_api=_api, state_reader=DatabaseReader())
+    trader.hydrate_state()
+    result = trader.handle_leg_destroyed(norenordno, msg, context)
+    log.info(
+        f"TACHYON reactive strike-morph: norenordno={norenordno} context={context} result={result}"
+    )
+
+
+register_sl_fired_handler("TACHYON", _tachyon_sl_fired_handler)
 
 
 def _persist_bar_and_options(completed: dict):
@@ -953,6 +1027,10 @@ def main():
         log.info("Option feed: waiting for first index ticks to resolve ATM...")
 
     def on_tick(msg):
+        # ── FALCON Tick IPC Stream ──────────────────────────────────────────
+        if pub_ticks:
+            pub_ticks.send_json(msg, zmq.NOBLOCK)
+
         exchange = msg.get("e", "")
         token = msg.get("tk", "")
 

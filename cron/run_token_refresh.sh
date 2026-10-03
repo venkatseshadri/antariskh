@@ -3,7 +3,7 @@
 # Runs at 07:00 before session start. Idempotent.
 #
 # Usage (cron):
-#   0 7 * * 1-5 /home/trading_ceo/antariksh/cron/run_token_refresh.sh
+#   0 7 * * 1-5 /home/trading_ceo/projects/antariksh/cron/run_token_refresh.sh
 
 set -e
 

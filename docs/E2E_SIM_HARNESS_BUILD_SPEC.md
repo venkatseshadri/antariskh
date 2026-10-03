@@ -63,7 +63,7 @@ absent in sim (those enriched columns stay NULL — that is correct and expected
 ### 2.1 The single env contract
 ```
 SIM_MODE=1                        # turns the whole stack into sandbox mode
-SIM_ROOT=/home/trading_ceo/antariksh/sim/run_<scenario>_<YYYYMMDD_HHMMSS>/
+SIM_ROOT=/home/trading_ceo/projects/antariksh/sim/run_<scenario>_<YYYYMMDD_HHMMSS>/
 SIM_REDIS_PORT=6380               # separate redis-server (own dir, FLUSHALL-safe)
 ```
 `SIM_ROOT/` layout: `data/` (capture_*.sqlite, *.duckdb), `state/` (ledger.json, brahmand_kickoff.json,
@@ -87,7 +87,7 @@ def redis_kwargs() -> dict:
     return {"host": "localhost", "port": port, "db": 0, "decode_responses": True}
 
 def capture_path(instrument: str) -> Path:
-    base = sim_root() / "data" if sim_active() else Path("/home/trading_ceo/python-trader/varaha/data")
+    base = sim_root() / "data" if sim_active() else Path("/home/trading_ceo/projects/varaha/data")
     return base / f"capture_{instrument.lower()}.sqlite"
 
 def log_dir() -> Path: ...

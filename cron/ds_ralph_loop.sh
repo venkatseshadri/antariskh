@@ -14,17 +14,17 @@ set -u
 # If OUROBOROS_PROJECT is set, source the project config (G1: generic config system).
 # Defaults below are used when running without a config (backward compatibility).
 PROJECT_NAME="${OUROBOROS_PROJECT:-antariksh}"
-_CONF="/home/trading_ceo/ouroboros/projects/${PROJECT_NAME}.conf"
+_CONF="/home/trading_ceo/projects/ouroboros/projects/${PROJECT_NAME}.conf"
 if [ -f "$_CONF" ]; then
     # shellcheck source=/dev/null
     . "$_CONF"
 fi
 
-PROD_DIR="${PROD_DIR:-/home/trading_ceo/antariksh}"
+PROD_DIR="${PROD_DIR:-/home/trading_ceo/projects/antariksh}"
 CLONE="${DEV_DIR:-/home/trading_ceo/dev/antariksh}"
 BCLONE="${BDEV_DIR:-/home/trading_ceo/dev/brahmand}"
 SANDBOX=/home/trading_ceo/dev/sandbox
-# Was `REPO=/home/trading_ceo/antariksh` above, immediately overwriting
+# Was `REPO=/home/trading_ceo/projects/antariksh` above, immediately overwriting
 # whatever github owner/repo slug the .conf file's own REPO= line had just
 # sourced (lines 14-21 run first) — REPO_URL's ${REPO:-...} fallback then
 # always inherited the clobbered local path, not the intended slug. Every
@@ -45,7 +45,7 @@ LOG="$LOG_DIR/ds_ralph_loop_$DAY.log"
 LOCK="/tmp/ouroboros_build_${PROJECT_NAME}.lock"
 CAP_FILE="$LOG_DIR/.ds_build_count_$DAY"
 # Pause file mirrors LLD canonical location; also checks legacy path.
-PAUSE_CANONICAL="/home/trading_ceo/ouroboros/logs/.ralph_paused"
+PAUSE_CANONICAL="/home/trading_ceo/projects/ouroboros/logs/.ralph_paused"
 PAUSE_LEGACY="$LOG_DIR/.ralph_paused"
 PER_DAY_CAP=8
 RUN_TIMEOUT=1800

@@ -180,20 +180,20 @@ def _broker_monthly_expiries(index: str) -> list[date]:
 def resolve_monthly_expiry(index: str = "NIFTY", now: Optional[datetime] = None) -> date:
     """Single expiry oracle for the monthly contract — mirrors resolve_weekly_expiry.
 
-    Rule: nearest unexpired monthly (last weekly-of-month) >= today, held until
-    15:25 IST on expiry day, then rolls to next month's monthly. No fallback —
-    raises if the broker master isn't available, since a hand-computed "last
-    trading day of month" (holiday-unaware) could silently mis-price a whole
-    monthly cycle rather than fail loudly.
+    Rule: nearest unexpired monthly (last weekly-of-month) >= today + 7 days cutoff.
+    If the nearest monthly is less than 7 days away, shifts to the NEXT monthly option
+    to prevent explosive gamma risks during expiry week (CEO Directive).
     """
     if now is None:
         now = datetime.now()
     today = now.date()
     for expiry in _broker_monthly_expiries(index):
-        if expiry >= today:
-            if expiry == today and (now.hour, now.minute) >= (15, 25):
-                continue
+        dte = (expiry - today).days
+        if dte >= 7:
             return expiry
+        elif expiry == today and (now.hour, now.minute) >= (15, 25):
+            continue
+
     raise ValueError(f"No unexpired monthly expiry found for {index} in broker master")
 
 
@@ -324,9 +324,33 @@ class TokenResolver:
         )
 
     def resolve_weekly_nifty_for_expiry(self, expiry_date: date, atm_range: int = 5) -> list[dict]:
-        return self._weekly_for_expiry(
-            expiry_date, self.nifty_spot or 23900, 50, "NFO", _build_tsym_weekly_nifty, atm_range
-        )
+        return self.resolve_for_expiry("NIFTY", "weekly", expiry_date, atm_range)
+
+    # (instrument, cadence) -> (strike gap, exchange, tsym builder, spot attr, default spot).
+    # NIFTY has one tsym format for both cadences (NSE dates the symbol itself,
+    # doesn't distinguish weekly/monthly) — SENSEX's BSE format genuinely differs
+    # between the two, hence two distinct builders there. This table is what lets
+    # resolve_for_expiry() give every caller a single instrument-agnostic entrypoint
+    # instead of each one re-deriving this NIFTY/SENSEX split itself.
+    _CADENCE_CONFIG = {
+        ("NIFTY", "weekly"): (50, "NFO", _build_tsym_weekly_nifty, "nifty_spot", 23900),
+        ("NIFTY", "monthly"): (50, "NFO", _build_tsym_weekly_nifty, "nifty_spot", 23900),
+        ("SENSEX", "weekly"): (100, "BFO", _build_tsym_weekly_sensex, "sensex_spot", 75800),
+        ("SENSEX", "monthly"): (100, "BFO", _build_tsym_monthly_sensex, "sensex_spot", 75800),
+    }
+
+    def resolve_for_expiry(
+        self, instrument: str, cadence: str, expiry_date: date, atm_range: int = 5
+    ) -> list[dict]:
+        gap, exchange, builder, spot_attr, default_spot = self._CADENCE_CONFIG[
+            (instrument.upper(), cadence)
+        ]
+        spot = getattr(self, spot_attr) or default_spot
+        tokens = self._weekly_for_expiry(expiry_date, spot, gap, exchange, builder, atm_range)
+        if not tokens and instrument.upper() == "SENSEX" and cadence == "weekly":
+            # If weekly resolution fails on week 4/5, BSE might have listed it as monthly
+            tokens = self.resolve_for_expiry("SENSEX", "monthly", expiry_date, atm_range)
+        return tokens
 
     def _weekly_for_expiry(self, expiry, spot, gap, exchange, builder, atm_range):
         atm = self.atm_strike(spot, gap)
@@ -344,35 +368,30 @@ class TokenResolver:
 
     def resolve_weekly_sensex(self, atm_range: int = 5) -> list[dict]:
         expiry = _next_expiry(SENSEX_WEEKDAY)
-        return self._weekly_for_expiry(
-            expiry, self.sensex_spot or 75800, 100, "BFO", _build_tsym_weekly_sensex, atm_range
-        )
+        return self.resolve_for_expiry("SENSEX", "weekly", expiry, atm_range)
 
     def resolve_weekly_sensex_for_expiry(self, expiry_date: date, atm_range: int = 5) -> list[dict]:
-        return self._weekly_for_expiry(
-            expiry_date, self.sensex_spot or 75800, 100, "BFO", _build_tsym_weekly_sensex, atm_range
-        )
+        return self.resolve_for_expiry("SENSEX", "weekly", expiry_date, atm_range)
 
     def resolve_monthly_sensex_for_expiry(
         self, expiry_date: date, atm_range: int = 5
     ) -> list[dict]:
-        return self._weekly_for_expiry(
-            expiry_date,
-            self.sensex_spot or 75800,
-            100,
-            "BFO",
-            _build_tsym_monthly_sensex,
-            atm_range,
-        )
+        return self.resolve_for_expiry("SENSEX", "monthly", expiry_date, atm_range)
 
     def resolve_monthly_sensex(self, atm_range: int = 5) -> list[dict]:
         """SENSEX monthly options — last Thursday of the month."""
+        import calendar
         today = date.today()
-        # Find next month-end expiry
-        expiry = today.replace(day=28) + timedelta(days=4)
-        expiry = expiry - timedelta(days=expiry.weekday())
-        while expiry.weekday() != 3:  # Thursday
-            expiry = expiry + timedelta(days=1)
+        cal = calendar.monthcalendar(today.year, today.month)
+        day = cal[-1][3] if cal[-1][3] != 0 else cal[-2][3]
+        expiry = date(today.year, today.month, day)
+        if expiry < today:
+            # Advance to next month if this month's expiry already passed
+            y, m = (today.year, today.month + 1) if today.month < 12 else (today.year + 1, 1)
+            cal = calendar.monthcalendar(y, m)
+            day = cal[-1][3] if cal[-1][3] != 0 else cal[-2][3]
+            expiry = date(y, m, day)
+        
         spot = self.sensex_spot or 75800
         gap = 100
         atm = self.atm_strike(spot, gap)

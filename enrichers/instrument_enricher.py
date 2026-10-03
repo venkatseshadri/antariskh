@@ -70,6 +70,7 @@ _TEXT_COLS = {
     "st_consensus",
     "session_phase",
     "data_source",
+    "plugin_indicators",
 }
 _INTEGER_COLS = {
     "atm_strike",
@@ -116,6 +117,7 @@ from enrichers.lib.advanced import (
     compute_session_metrics,
     compute_pivot_clusters,
 )
+from enrichers.lib.indicator_plugins import compute_all as _compute_plugin_indicators
 
 logging.basicConfig(
     level=logging.INFO,
@@ -226,6 +228,7 @@ ENRICHED_COLUMNS = [
     "distance_to_pivot_pct",
     "distance_to_r1_pct",
     "distance_to_s1_pct",
+    "plugin_indicators",
 ]
 
 
@@ -599,6 +602,12 @@ class Enricher:
             **st_multi,
             **session,
         }
+
+        # Extension point (2026-08-07) — empty registry today, zero effect
+        # on any existing row. See enrichers/lib/indicator_plugins.py.
+        plugin_out = _compute_plugin_indicators(effective_buf, bar, spot, row)
+        row["plugin_indicators"] = json.dumps(plugin_out) if plugin_out else None
+
         return row
 
     def write_enriched(self, row: Dict):

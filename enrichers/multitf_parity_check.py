@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 FLOAT_TOL = 0.5
 FLOAT_COLS = ["sma20", "sma50", "rsi", "atr", "macd", "adx", "cci", "obv", "cmf"]
 ENUM_COLS = ["st_consensus"]
-V4_DB = "/home/trading_ceo/python-trader/varaha/data/market_data_multitf_{i}.duckdb"
+V4_DB = "/home/trading_ceo/projects/varaha/data/market_data_multitf_{i}.duckdb"
 
 
 def main() -> int:

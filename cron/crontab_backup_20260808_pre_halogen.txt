@@ -1,0 +1,157 @@
+# ── Antariksh Trading System — Monday Morning Automation ──
+
+# 06:58 AM — Kill zombie data_capture processes + release DuckDB locks
+58 6 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh cleanup_zombies.sh '/bin/bash /home/trading_ceo/projects/brahmand/cron/cleanup_zombies.sh'
+
+# 07:00 AM — Refresh broker tokens (daily, before pre-market)
+0 7 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_token_refresh.sh '/bin/bash /home/trading_ceo/projects/antariksh/cron/run_token_refresh.sh'
+
+# 08:30 AM — Refresh NFO/BFO scrip master (expiry/lot-size/symbols), daily before pre-market (antariksh T25)
+30 8 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh refresh_scrip_master.sh /home/trading_ceo/projects/antariksh/cron/refresh_scrip_master.sh
+
+# 08:00 AM — OM Pre-Flight health check (GO/NOGO before session)
+
+# 09:12 AM — Legacy Varaha token refresh (backup)
+
+# 09:14 AM — Penguin data pipeline (managed by systemd timers: feed/consumer/enricher)
+
+# 09:15 AM — Session orchestrator — market entry
+
+# Every 5 min during market — watchdog restarts dead captures
+
+# 14:35 PM — Session orchestrator — market exit (before 15:30 close)
+
+# 15:35 PM — EOD cleanup (stop captures, checkpoint DBs, sourceswap)
+35 15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh eod_cleanup.sh /home/trading_ceo/projects/varaha/eod_cleanup.sh
+
+# RETIRED 2026-06-11 — exec_report.py emits a hardcoded May Phase-1 template ("Dress Rehearsal",
+# "MVS 500 lines", "BLOCKERS: 10") regardless of actual system state; telegram send was a TODO stub.
+# Real reporting = penguin_open_report (GO/NOGO 2x/hr) + brahmand data_health (5-min alerts).
+# 0 18 * * 1-5 /usr/bin/python3 /home/trading_ceo/projects/antariksh/exec_report.py daily >> /home/trading_ceo/projects/antariksh/logs/exec_report_cron.log 2>&1
+# 0 20 * * 0 /usr/bin/python3 /home/trading_ceo/projects/antariksh/exec_report.py weekly >> /home/trading_ceo/projects/antariksh/logs/exec_report_weekly_cron.log 2>&1
+
+# ── Scheduled Crew Kicks (autonomous dispatch) ──
+# CEO 07:55 — governance alignment check
+
+# AM 08:55 — broker margin query
+
+# PM 08:55 — strategy spec
+
+# TA 09:18 — pre-trade validation
+
+# PA 16:00 — post-mortem analysis
+
+# CEO 16:00 — end-of-day alignment
+
+# Sunday 10:00 — CEO weekend readiness check
+# Sunday 10:05 — OM weekend pre-flight
+
+# 11:00 AM — Brahmand autonomous dry-run (Mon/Wed/Fri)
+# Every 5 min 9:30-15:30 — Brahmand autonomous kickoff
+1,6,11,16,21,26,31,36,41,46,51,56 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_kickoff.sh /home/trading_ceo/projects/brahmand/cron/run_kickoff.sh
+# 09:14 AM — Data Capture + Multi-TF Aggregation (v3 + v4 together)
+# Pipeline health check (every 5 min, 9:15-15:30 weekdays)
+
+# Brahmand autonomous paper trading — Trend+TL entry gate, 5-agent chain
+# Every 5 min 9:30-15:30 — Margin capture (Shoonya span calculator for wing optimization)
+*/5 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_margin_capture.sh /home/trading_ceo/projects/brahmand/cron/run_margin_capture.sh
+# Every 5 min 9:30-15:30 — Pattern enricher (builds traffic light probability DB)
+*/5 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_pattern_enricher.sh /home/trading_ceo/projects/brahmand/cron/run_pattern_enricher.sh
+# Every 5 min — Data pipeline health check
+*/5 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_data_health.sh /home/trading_ceo/projects/brahmand/cron/run_data_health.sh
+# Entry Check Daemon — start at 09:15, run until market close
+*/1 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_position_manager.sh /home/trading_ceo/projects/brahmand/cron/run_position_manager.sh
+30 8 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh margin_calculator.py '/usr/bin/python3 /home/trading_ceo/projects/antariksh/margin_calculator.py >> /home/trading_ceo/projects/antariksh/logs/margin_calculator_cron.log 2>&1'
+@daily /home/trading_ceo/cron_notify_wrapper.sh log_cleanup.py '/usr/bin/python3 /home/trading_ceo/projects/antariksh/tools/log_cleanup.py >> /home/trading_ceo/projects/antariksh/logs/log_cleanup_cron.log 2>&1'
+
+0 23 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh nightly_research_scheduler.py 'cd /home/trading_ceo/projects/brahmand && python3 nightly_research_scheduler.py >> /tmp/research_scheduler.log 2>&1'
+# EOD backstop — close NIFTY/SENSEX trades left ACTIVE at 15:30 close (position_manager run_bridge has no EOD square-off yet)
+58 15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh eod_close_stale_trades.py '/usr/bin/python3 /home/trading_ceo/projects/brahmand/cron/eod_close_stale_trades.py --indices NIFTY SENSEX >> /home/trading_ceo/projects/brahmand/logs/eod_close_stale.log 2>&1'
+
+# Every 15 min 9:15-15:30 — UNICORN research (LLM debate point generation, cached for 5-min entry)
+0,15,30,45 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_unicorn_research.sh /home/trading_ceo/projects/brahmand/cron/run_unicorn_research.sh
+# RETIRED 2026-06-11 — PORCUPINE engine complete 14/14 (06-10); builder PAUSED by stuck-guard since 06-08; cron was a no-op every 30 min.
+# */30 7-23 * * * /home/trading_ceo/projects/antariksh/sim/porcupine_autobuild.sh
+# Position discretionary research (morph/roll/tighten) → cache for run_bridge (own lock; isolated from entry research)
+0,15,30,45 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_position_research.sh /home/trading_ceo/projects/brahmand/cron/run_position_research.sh
+# v4 multi-TF aggregator supervisor — restart NIFTY/SENSEX if dead (pgrep-gated, self-heals crashes)
+# AR  KI=>ED (DAMBUILDER replaces v4): */5 9-15 * * 1-5 /home/trading_ceo/projects/antariksh/cron/run_v4_aggregator.sh >> /home/trading_ceo/projects/antariksh/logs/v4_supervisor.log 2>&1
+
+# Kalki autonomous dev loop — 24/7. Pause: touch /home/trading_ceo/projects/kalki/PAUSE  Resume: remove it.
+# Installed in root crontab (scripts need root: git creds + sudo -u dsdev for isolated build).
+SHELL=/bin/bash
+PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin
+5,35 * * * * /home/trading_ceo/cron_notify_wrapper.sh run_claude_role.sh:designer '/home/trading_ceo/projects/kalki/scripts/run_claude_role.sh designer'
+0,15,30,45 * * * * /home/trading_ceo/cron_notify_wrapper.sh run_coder.sh /home/trading_ceo/projects/kalki/scripts/run_coder.sh
+7,22,37,52 * * * * /home/trading_ceo/cron_notify_wrapper.sh run_claude_role.sh:sdet '/home/trading_ceo/projects/kalki/scripts/run_claude_role.sh sdet'
+17 * * * * /home/trading_ceo/cron_notify_wrapper.sh run_claude_role.sh:architect '/home/trading_ceo/projects/kalki/scripts/run_claude_role.sh architect'
+*/5 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_multitf_live.sh /home/trading_ceo/projects/antariksh/cron/run_multitf_live.sh
+
+# ── ATOM Phase 1 paper-trade (repurposes retired v4 slot; cleanup old v4/porcupine later) ──
+# Per-minute 9:15-15:30 weekdays — one-shot cycle, paper-only, read-only on Penguin, no broker.
+*/1 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_atom_paper.sh /home/trading_ceo/projects/atom/cron/run_atom_paper.sh
+
+# ── ATOM EOD P&L Telegram notification (after market close + EOD square-off) ──
+35 15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh notify_eod_pnl.sh /home/trading_ceo/projects/atom/cron/notify_eod_pnl.sh
+
+# ── ATOM hourly P&L update during market hours (intraday visibility) ──
+0 10-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh notify_hourly_report.sh /home/trading_ceo/projects/atom/cron/notify_hourly_report.sh
+
+# ── ATOM-MCX paper-trade (evening session, after NIFTY/SENSEX capital frees up) ──
+# 15:30-23:59 weekdays — one-shot cycle, paper-only, read-only on Penguin, no broker.
+# Code's own nifty_sensex_is_flat() capital gate blocks entries until NIFTY/SENSEX
+# actually squares off, independent of this cron window (see docs/ATOM_MCX.md).
+30-59 15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_atom_mcx.sh /home/trading_ceo/projects/atom/cron/run_atom_mcx.sh
+*/1 16-23 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_atom_mcx.sh /home/trading_ceo/projects/atom/cron/run_atom_mcx.sh
+
+# ── NEUTRON — monthly NIFTY iron-condor paper pilot (own Flattrade session, isolated from ATOM/Shoonya) ──
+# Real premiums, BS fallback if Flattrade session unavailable. Own state/ledger files only.
+0,15,30,45 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_monthly_ic_pilot.sh /home/trading_ceo/projects/antariksh/cron/run_monthly_ic_pilot.sh
+
+# ── PROTON — weekly NIFTY iron-condor paper pilot (Friday entry only, own Flattrade session, isolated from ATOM/Shoonya) ──
+# Real premiums, BS fallback if Flattrade session unavailable. Own state/ledger files only.
+0,15,30,45 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_weekly_ic_pilot.sh /home/trading_ceo/projects/antariksh/cron/run_weekly_ic_pilot.sh
+
+# ── PROTON-ORBITER — ORBITER v3.0 specs on PROTON's weekly cycle (sibling pilot, paper only) ──
+# Directional-entry-then-morph-to-condor via ORBITER gates/ATR-TSL/TP-array/legging; static PT/SL
+# stays live as backstop regardless. Own state/ledger, separate from run_weekly_ic_pilot.sh.
+0,15,30,45 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_weekly_ic_pilot_orbiter.sh /home/trading_ceo/projects/antariksh/cron/run_weekly_ic_pilot_orbiter.sh
+
+# One-off reminder: ATOM live broker canary test (2026-07-13 only)
+55 10 13 7 * /home/trading_ceo/cron_notify_wrapper.sh notify.py '/usr/bin/python3 /home/trading_ceo/projects/atom/notify.py '"'"'Reminder: ATOM live broker canary test ~11am. Run entry/status/tsl/close in atom/live_canary_test.py'"'"''
+
+# ── Project HYDROGEN — PROTON live real-money order path, NIFTY+SENSEX alternation ──
+# DRY_RUN (PROTON_LIVE_TRADING unset below — logs intended orders, places none).
+# Entry triggered by the OTHER index's real resolved expiry (holiday-aware), gated
+# to ~15:20+ EOD window in-code. Delta-selected strikes (0.25 NIFTY / 0.20 SENSEX).
+# SENSEX-Tuesday leg tests negative on raw backtest P&L — proceeding per Board
+# decision 2026-07-15, logged in proton_live.py's own docstring.
+# DISABLED 2026-07-20 — PROTON+ now covers paper-mode research trades (same script), PROTON base redundant. Was:
+#0,15,30,45 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_proton_live.sh /home/trading_ceo/projects/antariksh/cron/run_proton_live.sh
+13,28,43,58 8-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_nucleus.sh /home/trading_ceo/projects/antariksh/cron/run_nucleus.sh
+
+# ── ATOM(+) Trade Verification ── Google Sheets cross-check of recorded prices vs Penguin feed
+32 15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_verify_trades.sh /home/trading_ceo/projects/antariksh/cron/run_verify_trades.sh
+
+# ── ATOM(+) Decision Ledger ── event-level OPEN/MORPH/SHIFT/exit rows to "ATOM Trade Decision Ledger" Sheet
+33 15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_decision_ledger.sh /home/trading_ceo/projects/atom/cron/run_decision_ledger.sh
+
+# ── ATOM+ Pre-Market Health Check (09:10, before first 09:15 tick)
+10 9 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_preflight.sh /home/trading_ceo/projects/atom/cron/run_preflight.sh
+
+# ── PROTON+ ORBITER v3.0 Tier 2 — LIVE real-money order placement (nearest-expiry entry rule, same Shoonya token/pool as ATOM) ──
+# Retrofit 2026-07-17: use_orbiter=True boolean flag in proton_live.py, following ATOM+ pattern.
+0,15,30,45 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_proton_plus_live.sh /home/trading_ceo/projects/antariksh/cron/run_proton_plus_live.sh
+
+# ── NEUTRON+ — ORBITER v3.0 monthly NIFTY IC (T4) ──
+0,15,30,45 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_monthly_ic_pilot_orbiter_nifty.sh /home/trading_ceo/projects/antariksh/cron/run_monthly_ic_pilot_orbiter_nifty.sh
+# ── NEUTRON+ — ORBITER v3.0 monthly SENSEX IC (T4, paper vol-filter bypassed) ──
+0,15,30,45 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_monthly_ic_pilot_orbiter_sensex.sh /home/trading_ceo/projects/antariksh/cron/run_monthly_ic_pilot_orbiter_sensex.sh
+# ── HYDROGEN+ — ORBITER v3.0 next-week NIFTY IC (T3) ──
+0,15,30,45 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_hydrogen_ic_pilot_orbiter_nifty.sh /home/trading_ceo/projects/antariksh/cron/run_hydrogen_ic_pilot_orbiter_nifty.sh
+# ── HYDROGEN+ — ORBITER v3.0 next-week SENSEX IC (T3, paper vol-filter bypassed) ──
+0,15,30,45 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_hydrogen_ic_pilot_orbiter_sensex.sh /home/trading_ceo/projects/antariksh/cron/run_hydrogen_ic_pilot_orbiter_sensex.sh
+
+# ── Permission drift guard — deterministic, re-enforces source-file group/mode
+# and Penguin heartbeat ownership every 5 min market hours (2026-07-21 incident) ──
+*/5 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_permission_guard.sh /home/trading_ceo/projects/antariksh/cron/run_permission_guard.sh

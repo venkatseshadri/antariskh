@@ -76,20 +76,20 @@ Fixed strikes (ATM ± 300 wings), mock stop-loss enforcement, all decisions logg
 - `/opt/hayagreeva/cloud_sync/Project_Varaha_CrewAI_Design.md` — Original Varaha × CrewAI design: 3 crews, HITL gates, trust engine, risk register. Reference for broker strategy and risk patterns.
 
 ### Antariksh Project
-- `/home/trading_ceo/antariksh/ARCHITECTURE.md` — 24-agent, 10-crew system inventory. All existing agents, data flows, and crew interactions.
-- `/home/trading_ceo/antariksh/GAPS_AND_ROADMAP.md` — What's mocked vs production. Broker wiring, test status, future phases.
-- `/home/trading_ceo/antariksh/CONTEXT.md` — Session context and priority queue.
-- `/home/trading_ceo/antariksh/QUICKSTART.md` — Project setup, environment variables, quick test commands.
+- `/home/trading_ceo/projects/antariksh/ARCHITECTURE.md` — 24-agent, 10-crew system inventory. All existing agents, data flows, and crew interactions.
+- `/home/trading_ceo/projects/antariksh/GAPS_AND_ROADMAP.md` — What's mocked vs production. Broker wiring, test status, future phases.
+- `/home/trading_ceo/projects/antariksh/CONTEXT.md` — Session context and priority queue.
+- `/home/trading_ceo/projects/antariksh/QUICKSTART.md` — Project setup, environment variables, quick test commands.
 
 ### Trading Desk Reference (existing CrewAI implementation to evolve)
-- `/home/trading_ceo/antariksh/trading_desk.py` (1702 lines) — Full 6-agent desk with dataclass-based InfoFlows. Reference for agent patterns and ListenTriggers.
-- `/home/trading_ceo/antariksh/crew_structure.py` (967 lines) — Phase 2 CrewAI with 7 agents. Reference for crew assembly and mock mode.
+- `/home/trading_ceo/projects/antariksh/trading_desk.py` (1702 lines) — Full 6-agent desk with dataclass-based InfoFlows. Reference for agent patterns and ListenTriggers.
+- `/home/trading_ceo/projects/antariksh/crew_structure.py` (967 lines) — Phase 2 CrewAI with 7 agents. Reference for crew assembly and mock mode.
 
 ### Tools & Config
-- `/home/trading_ceo/antariksh/tools/execution_tools.py` (621 lines) — Existing execution tools (order placement, contract resolution).
-- `/home/trading_ceo/antariksh/tools/risk_tools.py` (606 lines) — Existing risk tools (TSL, kill switches, OCO logic).
-- `/home/trading_ceo/antariksh/config/antariksh_rules.yaml` (302 lines) — L3 gate parameters, strategy config, broker settings.
-- `/home/trading_ceo/antariksh/broker_manager.py` (317 lines) — Dual Shoonya + Flattrade abstraction.
+- `/home/trading_ceo/projects/antariksh/tools/execution_tools.py` (621 lines) — Existing execution tools (order placement, contract resolution).
+- `/home/trading_ceo/projects/antariksh/tools/risk_tools.py` (606 lines) — Existing risk tools (TSL, kill switches, OCO logic).
+- `/home/trading_ceo/projects/antariksh/config/antariksh_rules.yaml` (302 lines) — L3 gate parameters, strategy config, broker settings.
+- `/home/trading_ceo/projects/antariksh/broker_manager.py` (317 lines) — Dual Shoonya + Flattrade abstraction.
 </canonical_refs>
 
 <specifics>

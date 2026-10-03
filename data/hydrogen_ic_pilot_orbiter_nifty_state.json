@@ -1,0 +1,66 @@
+{
+  "instrument": "NIFTY",
+  "entry_date": "2026-07-22",
+  "entry_ts": "2026-07-22T09:15:07.050115",
+  "expiry": "2026-08-04",
+  "structure": "bull_put_spread",
+  "phase": "CONSOLIDATION",
+  "spot_entry": 24193.05,
+  "lot_size": 75,
+  "put": {
+    "instrument": "NIFTY",
+    "short_k": 24050,
+    "hedge_k": 23950,
+    "opt_type": "PE",
+    "legs": {
+      "short": {
+        "exchange": "NFO",
+        "token": "65696",
+        "tsym": "NIFTY04AUG26P24050",
+        "strike": 24050,
+        "opt_type": "PE"
+      },
+      "hedge": {
+        "exchange": "NFO",
+        "token": "65692",
+        "tsym": "NIFTY04AUG26P23950",
+        "strike": 23950,
+        "opt_type": "PE"
+      }
+    },
+    "sigma": 0.11717964439855824,
+    "entry_credit": 32.66581432246312,
+    "entry_short_ltp": 129.37399470561832,
+    "dynamic_sl": 474.64,
+    "pricing_source": "bs_fallback",
+    "entry_leg_prices": null
+  },
+  "call": {
+    "instrument": "NIFTY",
+    "short_k": 24300,
+    "hedge_k": 24400,
+    "opt_type": "CE",
+    "legs": {
+      "short": {
+        "exchange": "NFO",
+        "token": "65808",
+        "tsym": "NIFTY04AUG26C24300",
+        "strike": 24300,
+        "opt_type": "CE"
+      },
+      "hedge": {
+        "exchange": "NFO",
+        "token": "65854",
+        "tsym": "NIFTY04AUG26C24400",
+        "strike": 24400,
+        "opt_type": "CE"
+      }
+    },
+    "sigma": 0.11717964439855824,
+    "entry_credit": 41.73061264176067,
+    "entry_short_ltp": 187.27000141553617,
+    "dynamic_sl": 532.54,
+    "pricing_source": "bs_fallback",
+    "entry_leg_prices": null
+  }
+}

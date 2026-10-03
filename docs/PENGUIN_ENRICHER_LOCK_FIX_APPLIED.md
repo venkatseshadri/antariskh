@@ -64,7 +64,7 @@ A `self.conn.rollback()` (guarded) precedes each retry so a partial txn can't we
 
 ```bash
 # 1. enriched table tracks raw within ~1 min, today's date present
-sqlite3 /home/trading_ceo/python-trader/varaha/data/capture_nifty.sqlite \
+sqlite3 /home/trading_ceo/projects/varaha/data/capture_nifty.sqlite \
   "SELECT 'raw', COUNT(*), MAX(timestamp) FROM market_data WHERE date(timestamp)=date('now')
    UNION ALL
    SELECT 'enriched', COUNT(*), MAX(timestamp) FROM market_data_enriched WHERE date(timestamp)=date('now');"
@@ -77,7 +77,7 @@ sqlite3 .../capture_nifty.sqlite \
 systemctl show enricher-nifty.service -p NRestarts
 
 # 4. BRAHMAND kickoff stops rejecting
-tail -f /home/trading_ceo/brahmand/logs/kickoff_$(date +%Y%m%d).log   # expect a real decision, not "No market data"
+tail -f /home/trading_ceo/projects/brahmand/logs/kickoff_$(date +%Y%m%d).log   # expect a real decision, not "No market data"
 ```
 
 **Acceptance:** 30-min run with zero `OperationalError` reaching process exit; `enriched` MAX(timestamp)

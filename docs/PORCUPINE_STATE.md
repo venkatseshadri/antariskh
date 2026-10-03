@@ -79,14 +79,14 @@ Orchestrator `sim/run_scenario.py` now built (P4): `python3 -m sim.run_scenario 
 
 ### Phase-0 gate
 ```bash
-cd /home/trading_ceo/antariksh && python3 -m sim.tests.test_isolation   # expect 4/4
+cd /home/trading_ceo/projects/antariksh && python3 -m sim.tests.test_isolation   # expect 4/4
 ```
 
 ### Full replay + enrich + CrewAI kickoff (the P1→P3 chain)
 ```bash
-cd /home/trading_ceo/antariksh
-SIM_ROOT=/home/trading_ceo/antariksh/sim/run_$(date +%s); mkdir -p "$SIM_ROOT"/{data,logs,redis}
-PROD_DB=/home/trading_ceo/python-trader/varaha/data/capture_nifty.sqlite; TODAY=$(date +%F)
+cd /home/trading_ceo/projects/antariksh
+SIM_ROOT=/home/trading_ceo/projects/antariksh/sim/run_$(date +%s); mkdir -p "$SIM_ROOT"/{data,logs,redis}
+PROD_DB=/home/trading_ceo/projects/varaha/data/capture_nifty.sqlite; TODAY=$(date +%F)
 bash sim/start_test_redis.sh start "$SIM_ROOT" 6380
 export SIM_MODE=1 SIM_ROOT="$SIM_ROOT" SIM_REDIS_PORT=6380
 
@@ -100,7 +100,7 @@ sqlite3 "$SIM_ROOT/data/capture_nifty.sqlite" "SELECT 'raw',COUNT(*) FROM market
 bash sim/start_test_redis.sh stop "$SIM_ROOT" 6380
 
 # 3) real CrewAI kickoff against the sandbox (needs brahmand/.env DEEPSEEK_API_KEY)
-cd /home/trading_ceo/brahmand
+cd /home/trading_ceo/projects/brahmand
 BRAHMAND_SANDBOX="$SIM_ROOT/data" python3 -c "from kickoff import run_entry_pipeline; print(run_entry_pipeline('15:25'))"
 ```
 Key env contract: `SIM_MODE=1`, `SIM_ROOT=<dir>`, `SIM_REDIS_PORT=6380` (antariksh side);

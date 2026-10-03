@@ -5,7 +5,7 @@
 # stripped, Penguin heartbeat root-owned). Silent when clean; logs + Telegram
 # alert when it has to correct something.
 #
-#   */5 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_permission_guard.sh /home/trading_ceo/antariksh/cron/run_permission_guard.sh
+#   */5 9-15 * * 1-5 /home/trading_ceo/cron_notify_wrapper.sh run_permission_guard.sh /home/trading_ceo/projects/antariksh/cron/run_permission_guard.sh
 
 set -e
 

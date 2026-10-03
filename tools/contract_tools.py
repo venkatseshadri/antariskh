@@ -19,7 +19,7 @@ from config.db_paths import get_v31_db_path
 from risk_config import EXECUTION
 
 # ── Database paths ───────────────────────────────────────────────────────────
-STATIC_DB = Path("/home/trading_ceo/antariksh/data/static_metadata.db")
+STATIC_DB = Path("/home/trading_ceo/projects/antariksh/data/static_metadata.db")
 LIVE_DB = {
     "NIFTY": get_v31_db_path("NIFTY"),
     "SENSEX": get_v31_db_path("SENSEX"),

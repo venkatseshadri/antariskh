@@ -5,7 +5,7 @@
 
 set -u
 
-REPO=/home/trading_ceo/antariksh
+REPO=/home/trading_ceo/projects/antariksh
 LOG_DIR="$REPO/logs"
 DATE="${1:-$(TZ=Asia/Kolkata date +%F)}"
 LOG="$LOG_DIR/eod_backfill_$(TZ=Asia/Kolkata date +%Y%m%d).log"

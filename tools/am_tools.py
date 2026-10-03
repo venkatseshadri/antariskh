@@ -41,7 +41,7 @@ def query_broker_margin() -> Dict:
         import importlib.util
         import yaml
 
-        cred_path = Path("/home/trading_ceo/python-trader/Shoonya_oAuthAPI-py/cred.yml")
+        cred_path = Path("/home/trading_ceo/projects/python-trader/Shoonya_oAuthAPI-py/cred.yml")
         if cred_path.exists():
             with open(cred_path) as f:
                 cred = yaml.safe_load(f)
@@ -49,7 +49,7 @@ def query_broker_margin() -> Dict:
             # Dynamically import api_helper from Shoonya dir
             spec = importlib.util.spec_from_file_location(
                 "shoonya_api_helper",
-                "/home/trading_ceo/python-trader/Shoonya_oAuthAPI-py/api_helper.py",
+                "/home/trading_ceo/projects/python-trader/Shoonya_oAuthAPI-py/api_helper.py",
             )
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
@@ -83,7 +83,7 @@ def query_broker_margin() -> Dict:
         import importlib.util
         import json as _json
 
-        token_path = Path("/home/trading_ceo/python-trader/tokens.json")
+        token_path = Path("/home/trading_ceo/projects/python-trader/tokens.json")
         if token_path.exists():
             with open(token_path) as f:
                 tok = _json.load(f)
@@ -91,7 +91,7 @@ def query_broker_margin() -> Dict:
             if access_token:
                 spec = importlib.util.spec_from_file_location(
                     "flattrade_api_helper",
-                    "/home/trading_ceo/python-trader/FlattradeApi-py/api_helper.py",
+                    "/home/trading_ceo/projects/python-trader/FlattradeApi-py/api_helper.py",
                 )
                 mod = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(mod)

@@ -12,8 +12,8 @@
 set -u
 
 export HOME=/root
-REPO=/home/trading_ceo/antariksh
-BRAHMAND=/home/trading_ceo/brahmand
+REPO=/home/trading_ceo/projects/antariksh
+BRAHMAND=/home/trading_ceo/projects/brahmand
 REPO_URL=venkatseshadri/antariskh
 LOG_DIR="$REPO/logs"
 DAY=$(TZ=Asia/Kolkata date +%Y%m%d)
@@ -34,7 +34,7 @@ GATE="$REPO/cron/check_market_hours.sh"
 
 # Telegram secrets for notify.send_telegram (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID).
 # Point RALPH_ENV_FILE at wherever they live; sourced safely (set -a, never printed).
-RALPH_ENV_FILE="${RALPH_ENV_FILE:-/home/trading_ceo/brahmand/.env}"
+RALPH_ENV_FILE="${RALPH_ENV_FILE:-/home/trading_ceo/projects/brahmand/.env}"
 
 mkdir -p "$LOG_DIR" "$REPO/data"
 log() { echo "[$(date -Is)] $*" >> "$LOG"; }
@@ -101,7 +101,7 @@ _integrity_sweep() {
 }
 
 # --- sudo-free kill switch ---
-PAUSE_CANONICAL="/home/trading_ceo/ouroboros/logs/.ralph_paused"
+PAUSE_CANONICAL="/home/trading_ceo/projects/ouroboros/logs/.ralph_paused"
 if [ -e "$PAUSE" ] || [ -e "$PAUSE_CANONICAL" ]; then log "paused — skip"; exit 0; fi
 
 # --- MAINTENANCE ONLY WHEN MARKETS CLOSED (fail-closed via prod-tested gate) ---

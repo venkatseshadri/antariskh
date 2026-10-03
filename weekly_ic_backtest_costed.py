@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
-from monthly_ic_pilot import (
+from neutron.archive.monthly_ic_pilot import (
     _historical_daily_closes, trailing_rv, trailing_median_rv,
     WING, SL_MULT, PT_FRAC, RISK_FREE_RATE, STRIKE_GAP, LOT_SIZE,
 )

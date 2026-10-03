@@ -162,7 +162,7 @@ forced same-day square-off, `PRODUCT_TYPE="MIS"`). **Confirmed 2026-08-08**
 against ATOM's real `broker_live.py` (`product_type=INTRADAY`, Shoonya's
 "I") — was an unverified assumption before that. A real tier is now wired
 to it: `AtomTrader`, in ATOM's own repo
-(`/home/trading_ceo/atom/src/atom/elements.py`), a genuine cross-repo
+(`/home/trading_ceo/projects/atom/src/atom/elements.py`), a genuine cross-repo
 subclass — `enter_side`/`verify_real_entry`/`verify_positions` inherited
 unchanged, the primitives overridden to call ATOM's own broker functions,
 and ATOM-specific new methods (`sync_exit`/`close_hedge_leg`/`step_tsl`/etc)

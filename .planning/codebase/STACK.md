@@ -46,7 +46,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "antariksh"))              # crew_structur
 sys.path.insert(0, str(PROJECT_ROOT / "python-trader/Shoonya_oAuthAPI-py"))  # broker_manager.py:19
 ```
 
-These reference a sibling directory `/home/trading_ceo/python-trader/` containing Shoonya broker API bindings (not in this repo).
+These reference a sibling directory `/home/trading_ceo/projects/python-trader/` containing Shoonya broker API bindings (not in this repo).
 
 ---
 
@@ -97,7 +97,7 @@ Six role performance requirements documents, each with metrics (target/floor/min
 
 ### Broker Credentials
 
-Referenced from sibling project `/home/trading_ceo/python-trader/`:
+Referenced from sibling project `/home/trading_ceo/projects/python-trader/`:
 - **Shoonya:** `python-trader/Shoonya_oAuthAPI-py/cred.yml` — YAML with Access_token, UID, Account_ID
 - **Flattrade:** `python-trader/tokens.json` — JSON with token and client fields
 
@@ -231,7 +231,7 @@ The Executor uses `none` — deterministic only, no LLM in the critical executio
 
 ## 7. External Codebase Dependency
 
-The project depends on a sibling directory `/home/trading_ceo/python-trader/` containing:
+The project depends on a sibling directory `/home/trading_ceo/projects/python-trader/` containing:
 - Shoonya broker API bindings (`Shoonya_oAuthAPI-py/`) with `api_helper.NorenApiPy`
 - Flattrade token auto-refresh script (`get_flattrade_token_auto.py`)
 - Credential files (`cred.yml`, `tokens.json`)

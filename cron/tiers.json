@@ -1,0 +1,79 @@
+{
+  "atom_paper": {
+    "repo": "atom",
+    "enabled": true,
+    "entrypoint": "run_live_once.py",
+    "args": [],
+    "env": {},
+    "log_subdir": "",
+    "log_name": "atom_paper",
+    "lock_name": "atom_paper"
+  },
+  "atom_mcx": {
+    "repo": "atom",
+    "enabled": true,
+    "entrypoint": "run_mcx_once.py",
+    "args": [],
+    "env": {},
+    "log_subdir": "",
+    "log_name": "atom_mcx",
+    "lock_name": "atom_mcx"
+  },
+  "hydrogen_ic_pilot_orbiter_nifty": {
+    "repo": "antariksh",
+    "enabled": false,
+    "entrypoint": "hydrogen_ic_pilot_orbiter.py",
+    "args": [
+      "NIFTY"
+    ],
+    "env": {
+      "HYDROGEN_BROKER": "SHOONYA",
+      "HYDROGEN_LIVE_TRADING": "YES_REAL_MONEY"
+    },
+    "log_subdir": "hydrogen",
+    "log_name": "hydrogen_ic_pilot_orbiter_nifty_cron",
+    "lock_name": "hydrogen_ic_pilot_orbiter_nifty"
+  },
+  "hydrogen_ic_pilot_orbiter_sensex": {
+    "repo": "antariksh",
+    "enabled": false,
+    "entrypoint": "hydrogen_ic_pilot_orbiter.py",
+    "args": [
+      "SENSEX"
+    ],
+    "env": {},
+    "log_subdir": "hydrogen",
+    "log_name": "hydrogen_ic_pilot_orbiter_sensex_cron",
+    "lock_name": "hydrogen_ic_pilot_orbiter_sensex"
+  },
+  "weekly_ic_pilot": {
+    "repo": "antariksh",
+    "enabled": false,
+    "entrypoint": "weekly_ic_pilot.py",
+    "args": [],
+    "env": {},
+    "log_subdir": "",
+    "log_name": "weekly_ic_pilot_cron",
+    "lock_name": "weekly_ic_pilot"
+  },
+  "weekly_ic_pilot_orbiter": {
+    "repo": "antariksh",
+    "enabled": false,
+    "entrypoint": "weekly_ic_pilot_orbiter.py",
+    "args": [],
+    "env": {},
+    "log_subdir": "",
+    "log_name": "weekly_ic_pilot_orbiter_cron",
+    "lock_name": "weekly_ic_pilot_orbiter"
+  },
+  "monthly_ic_pilot": {
+    "repo": "antariksh",
+    "enabled": false,
+    "entrypoint": "monthly_ic_pilot.py",
+    "args": [],
+    "env": {},
+    "log_subdir": "neutron",
+    "log_name": "monthly_ic_pilot_cron",
+    "lock_name": "monthly_ic_pilot"
+  }
+}

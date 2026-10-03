@@ -25,9 +25,19 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-REPOS = [Path("/home/trading_ceo/atom"), Path("/home/trading_ceo/antariksh")]
-HEARTBEAT_DIR = Path("/home/trading_ceo/antariksh/data/live")
-LOG_PATH = Path("/home/trading_ceo/antariksh/logs/permission_guard.jsonl")
+REPOS = [Path("/home/trading_ceo/projects/atom"), Path("/home/trading_ceo/projects/antariksh"), Path("/home/trading_ceo/projects")]
+HEARTBEAT_DIR = Path("/home/trading_ceo/projects/antariksh/data/live")
+LOG_PATH = Path("/home/trading_ceo/projects/antariksh/logs/permission_guard.jsonl")
+
+# Broker daily-auth files (2026-07-25 outage: root:root ownership here silently
+# broke the 07:00 Shoonya token refresh cron for algo_prod, no alert, 2 days
+# of dead market data before anyone noticed). Recurred 2026-08-05/06 the same
+# way. Not under REPOS (lives in python-trader/, a different tree) so needs
+# its own explicit check.
+BROKER_AUTH_FILES = [
+    (Path("/home/trading_ceo/projects/python-trader/Shoonya_oAuthAPI-py/GetAuthcode.py"), 0o750),
+    (Path("/home/trading_ceo/projects/python-trader/Shoonya_oAuthAPI-py/cred.yml"), 0o660),
+]
 
 TRADING_CEO_GID = grp.getgrnam("trading_ceo").gr_gid
 TRADING_CEO_UID = pwd.getpwnam("trading_ceo").pw_uid
@@ -64,10 +74,19 @@ def check_source_perms() -> list[dict]:
                 continue
 
             before = oct(mode)
-            if wrong_group:
-                os.chown(f, -1, TRADING_CEO_GID)
             target_mode = 0o750 if f.suffix == ".sh" else 0o640
-            os.chmod(f, target_mode)
+            try:
+                if wrong_group:
+                    os.chown(f, -1, TRADING_CEO_GID)
+                os.chmod(f, target_mode)
+            except PermissionError as e:
+                # Not owned by this process's user (e.g. a root-written file) —
+                # can't chown/chmod as algo_prod. Log and move on instead of
+                # crashing the whole run: one un-owned file used to kill every
+                # other fix this loop would have made, for as long as the file
+                # stayed unowned (2026-08-05/06: ~25hrs of silent no-op runs).
+                fixes.append({"file": str(f), "issue": ["unfixable_not_owned"], "error": str(e)})
+                continue
             fixes.append(
                 {
                     "file": str(f),
@@ -87,6 +106,38 @@ def check_source_perms() -> list[dict]:
     return fixes
 
 
+def check_broker_auth_perms() -> list[dict]:
+    """Shoonya daily-auth files must stay group trading_ceo + mode matching
+    BROKER_AUTH_FILES — see module docstring re: 2026-07-25/2026-08-05 outages."""
+    fixes = []
+    for f, target_mode in BROKER_AUTH_FILES:
+        if not f.exists():
+            continue
+        st = f.stat()
+        mode = stat.S_IMODE(st.st_mode)
+        wrong_group = st.st_gid != TRADING_CEO_GID
+        wrong_mode = mode != target_mode
+        if not (wrong_group or wrong_mode):
+            continue
+        before = oct(mode)
+        try:
+            if wrong_group:
+                os.chown(f, -1, TRADING_CEO_GID)
+            os.chmod(f, target_mode)
+        except PermissionError as e:
+            fixes.append({"file": str(f), "issue": ["unfixable_not_owned"], "error": str(e)})
+            continue
+        fixes.append(
+            {
+                "file": str(f),
+                "issue": [k for k, v in {"wrong_group": wrong_group, "wrong_mode": wrong_mode}.items() if v],
+                "mode_before": before,
+                "mode_after": oct(target_mode),
+            }
+        )
+    return fixes
+
+
 def check_heartbeat_ownership() -> list[dict]:
     """Penguin heartbeat files must be owned by trading_ceo (the systemd
     User= for feed/enricher/consumer services) — root ownership crash-loops
@@ -98,7 +149,11 @@ def check_heartbeat_ownership() -> list[dict]:
         st = f.stat()
         if st.st_uid != TRADING_CEO_UID or st.st_gid != TRADING_CEO_GID:
             before = f"{st.st_uid}:{st.st_gid}"
-            os.chown(f, TRADING_CEO_UID, TRADING_CEO_GID)
+            try:
+                os.chown(f, TRADING_CEO_UID, TRADING_CEO_GID)
+            except PermissionError as e:
+                fixes.append({"file": str(f), "issue": ["unfixable_not_owned"], "error": str(e)})
+                continue
             fixes.append({"file": str(f), "owner_before": before, "owner_after": "trading_ceo:trading_ceo"})
     return fixes
 
@@ -120,7 +175,7 @@ def refresh_validator_feed() -> int:
 
 
 def main() -> int:
-    fixes = check_source_perms() + check_heartbeat_ownership()
+    fixes = check_source_perms() + check_heartbeat_ownership() + check_broker_auth_perms()
     linked = refresh_validator_feed()
     event = {"ts": datetime.now().isoformat(), "fixes": fixes, "count": len(fixes), "feed_files_linked": linked}
 

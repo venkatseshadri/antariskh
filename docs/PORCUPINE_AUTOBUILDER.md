@@ -35,7 +35,7 @@ and the LLM is never invoked again.
 | `sim/.autobuild_attempts` | `<milestone_sig> <count>` for the stuck-guard |
 | `sim/.porcupine_status.json` | last milestone signature (change-detection) |
 | `sim/logs/autobuild.log` | full run log |
-Cron (root): `*/30 7-23 * * * /home/trading_ceo/antariksh/sim/porcupine_autobuild.sh`
+Cron (root): `*/30 7-23 * * * /home/trading_ceo/projects/antariksh/sim/porcupine_autobuild.sh`
 (Also: `*/5 9-15 * * 1-5 brahmand/cron/run_data_health.sh` runs `check_porcupine()` live invariants.)
 
 ## 4. Safeguards (it edits a LIVE trading box unattended)

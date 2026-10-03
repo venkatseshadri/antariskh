@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tools.notifications import push_info  # noqa: E402
 
-STATE_FILE = Path("/home/trading_ceo/antariksh/data/disk_monitor_state.json")
+STATE_FILE = Path("/home/trading_ceo/projects/antariksh/data/disk_monitor_state.json")
 THRESHOLDS = [95, 90, 80]  # check high → low; alert at highest crossed
 
 

@@ -15,9 +15,9 @@ from datetime import datetime
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 TOOLS_PATH = PROJECT_ROOT / "tools"
 BRAHMAND_PATH = PROJECT_ROOT.parent / "brahmand"
-sys.path.insert(0, str(PROJECT_ROOT))
-sys.path.insert(0, str(TOOLS_PATH))
 sys.path.insert(0, str(BRAHMAND_PATH))
+sys.path.insert(0, str(TOOLS_PATH))
+sys.path.insert(0, str(PROJECT_ROOT))
 
 # Now import after paths are set
 from entry_tools import (
@@ -81,13 +81,13 @@ def check_entry(index: str = "NIFTY") -> dict:
         )
 
     # Write to persistent location only
-    persistent_path = Path("/home/trading_ceo/antariksh/logs/entry_check_latest.json")
+    persistent_path = Path("/home/trading_ceo/projects/antariksh/logs/entry_check_latest.json")
     persistent_path.parent.mkdir(parents=True, exist_ok=True)
     persistent_path.write_text(json.dumps(decision, indent=2))
 
     # Append to daily history log (one line per run — easy to grep)
     history_path = Path(
-        f"/home/trading_ceo/antariksh/logs/entry_check_{datetime.now().strftime('%Y%m%d')}.log"
+        f"/home/trading_ceo/projects/antariksh/logs/entry_check_{datetime.now().strftime('%Y%m%d')}.log"
     )
     history_line = (
         f"{decision['timestamp']} | "

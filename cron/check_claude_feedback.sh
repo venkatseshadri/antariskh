@@ -41,7 +41,7 @@ mkdir -p "$ANTARIKSH_HOME/logs"
   if [ -n "$SUMMARY" ]; then
     echo "--- summary sent to Telegram ---"
     echo "$SUMMARY"
-    /usr/bin/python3 /home/trading_ceo/atom/notify.py "🗂️ Claude feedback loop — $(date +%H:%M):
+    /usr/bin/python3 /home/trading_ceo/projects/atom/notify.py "🗂️ Claude feedback loop — $(date +%H:%M):
 $SUMMARY" || echo "notify.py failed (see above)"
   else
     echo "no summary extracted from run json (nothing pending, or claude -p produced no result text)"

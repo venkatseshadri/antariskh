@@ -69,7 +69,7 @@ Aggregates last 30 days for NIFTY into market_data_multitf table.
 ### Option 2: Continuous Aggregation (Real-Time)
 ```bash
 # Add to crontab to run every 5 minutes
-*/5 * * * * cd /home/trading_ceo/antariksh && python3 -c "from data_capture_v4_multitf_aggregator import MultiTFAggregator; MultiTFAggregator().run_all_timeframes()"
+*/5 * * * * cd /home/trading_ceo/projects/antariksh && python3 -c "from data_capture_v4_multitf_aggregator import MultiTFAggregator; MultiTFAggregator().run_all_timeframes()"
 ```
 
 ### Option 3: Production (Later)

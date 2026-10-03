@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-_DATA_DIR = Path("/home/trading_ceo/python-trader/varaha/data")
+_DATA_DIR = Path("/home/trading_ceo/projects/varaha/data")
 
 
 def _sandbox_dir():

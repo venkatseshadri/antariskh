@@ -40,7 +40,7 @@ log — mirrors run_monthly_ic_pilot.sh).
 import numpy as np
 
 from config.token_resolver import resolve_weekly_expiry, TokenResolver
-from monthly_ic_pilot import (
+from neutron.archive.monthly_ic_pilot import (
     combined_daily_closes, trailing_rv, trailing_median_rv, _combo_value,
     _flattrade_session, _leg_ltp, _real_combo_value,
     WING, SL_MULT, PT_FRAC, STRIKE_GAP, LOT_SIZE,

@@ -1,0 +1,82 @@
+{
+  "stranded_legs": {
+    "cycle": {
+      "instrument": "NIFTY",
+      "entry_date": "2026-09-15",
+      "entry_ts": "2026-09-15T10:00:12.638171",
+      "expiry": "2026-09-29",
+      "structure": "bear_call_spread",
+      "phase": "CONSOLIDATION",
+      "spot_entry": 23394.6,
+      "lot_size": 65,
+      "put": {
+        "instrument": "NIFTY",
+        "short_k": 22700,
+        "hedge_k": 22500,
+        "opt_type": "PE",
+        "legs": {
+          "short": {
+            "exchange": "NFO",
+            "token": "73892",
+            "tsym": "NIFTY29SEP26P22700",
+            "strike": 22700,
+            "opt_type": "PE"
+          },
+          "hedge": {
+            "exchange": "NFO",
+            "token": "55285",
+            "tsym": "NIFTY29SEP26P22500",
+            "strike": 22500,
+            "opt_type": "PE"
+          }
+        },
+        "sigma": 0.08640928082082908,
+        "entry_credit": 29.049999999999997,
+        "entry_short_ltp": 83.8,
+        "dynamic_sl": 49.55,
+        "pricing_source": "real",
+        "entry_leg_prices": {
+          "short": 83.8,
+          "hedge": 54.75
+        },
+        "sl_order_ids": {
+          "short": "26091700103424"
+        },
+        "legs_closed": {}
+      },
+      "call": null
+    },
+    "reason": "roll_open_failed",
+    "side": "put",
+    "leg": "hedge",
+    "old_strike": 22500,
+    "new_strike": 22550,
+    "roll_result": {
+      "stage": "failed_open_hedge_cash_insufficient",
+      "close": {
+        "failed": false,
+        "fill_confirmed": false,
+        "is_api_accepted": true,
+        "norenordno": "26091700103443",
+        "raw": {
+          "request_time": "10:15:12 17-09-2026",
+          "stat": "Ok",
+          "norenordno": "26091700103443"
+        },
+        "fill_confirmation": {
+          "status": "OPEN",
+          "reporttype": "New",
+          "price": 25.1,
+          "qty": 65,
+          "received_at": "2026-09-17T04:45:12.309831+00:00"
+        }
+      },
+      "open": {},
+      "cash_shortfall": {
+        "hedge_cost": 1790.75,
+        "cash_avail": -55898.81
+      }
+    },
+    "broker": "SHOONYA"
+  }
+}

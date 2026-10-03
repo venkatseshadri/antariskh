@@ -10,14 +10,18 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from tools.entry_tools import query_trend
-from agents.entry.trend_agent import run_trend_analysis
-from dotenv import load_dotenv
-
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 sys.path.insert(0, str(PROJECT_ROOT.parent))  # python-trader root
+
+try:
+    from tools.entry_tools import query_trend
+except ImportError:
+    from entry_tools import query_trend
+
+from agents.entry.trend_agent import run_trend_analysis
+from dotenv import load_dotenv
 
 
 def _setup_env():
@@ -95,7 +99,7 @@ def test_trend_tool_with_mock_db():
         tfs = data["timeframes"]
         # Check v4 timeframes
         assert "5m" in tfs, "Missing 5m"
-        assert tfs["5m"]["sma_position"] == "bullish", (
+        assert tfs["5m"]["ema_position"] == "bullish", (
             f"Expected bullish, got {tfs['5m'].get('sma_position')}"
         )
         assert tfs["5m"]["st_consensus"] == "BULLISH"

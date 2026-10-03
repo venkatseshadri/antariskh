@@ -33,9 +33,9 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-ATOM_DIR = Path("/home/trading_ceo/atom")
+ATOM_DIR = Path("/home/trading_ceo/projects/atom")
 ANTARIKSH_DIR = Path(__file__).resolve().parent
-CAPTURE_DIR = Path("/home/trading_ceo/python-trader/varaha/data")
+CAPTURE_DIR = Path("/home/trading_ceo/projects/varaha/data")
 
 PRICE_TOLERANCE_PCT = 15.0
 TICK_TOLERANCE_MINUTES = 5
@@ -73,6 +73,11 @@ def _expiry_to_tok(expiry: str, index: str) -> str:
         month_num = {v: k for k, v in _MONTHS.items()}.get(mon)
         if month_num is None:
             return ""
+        import calendar
+        cal = calendar.monthcalendar(int(yyyy), month_num)
+        last_thu_day = cal[-1][3] if cal[-1][3] != 0 else cal[-2][3]
+        if int(dd) == last_thu_day:
+            return f"{yyyy[2:]}{mon}"
         return f"{yyyy[2:]}{_WEEKLY_MONTH.get(month_num, str(month_num))}{dd}"
     m = re.match(r"(\d{2})-([A-Z]{3})-(\d{4})", expiry or "")
     if not m:

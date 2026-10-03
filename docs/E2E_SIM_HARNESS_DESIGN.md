@@ -39,7 +39,7 @@ That is why it is built first (Board direction 2026-06-05).
 A single env contract drives all isolation. One knob to flip the whole stack into the sandbox:
 
 ```
-SIM_ROOT=/home/trading_ceo/antariksh/sim/run_<scenario>_<ts>/
+SIM_ROOT=/home/trading_ceo/projects/antariksh/sim/run_<scenario>_<ts>/
 SIM_REDIS_PORT=6380          # separate redis-server, own dir/config, FLUSHALL-safe
 SIM_MODE=1                   # components assert they're sandboxed before writing
 ```

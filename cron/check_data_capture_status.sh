@@ -11,7 +11,7 @@ echo "║                    Status as of $(date '+%Y-%m-%d %H:%M:%S')          
 echo "╚════════════════════════════════════════════════════════════════════╝"
 echo ""
 
-DB_PATH="/home/trading_ceo/python-trader/varaha/data/varaha_data.duckdb"
+DB_PATH="/home/trading_ceo/projects/varaha/data/varaha_data.duckdb"
 
 # Check 1: Database exists
 echo "📊 [1] Database Check"
@@ -29,7 +29,7 @@ echo "📊 [2] v3.1 Data Population"
 python3 << 'EOF'
 import duckdb
 try:
-    conn = duckdb.connect('/home/trading_ceo/python-trader/varaha/data/varaha_data.duckdb', read_only=True)
+    conn = duckdb.connect('/home/trading_ceo/projects/varaha/data/varaha_data.duckdb', read_only=True)
 
     # v3.1 metrics
     rows = conn.execute('SELECT COUNT(*) FROM market_data').fetchone()[0]
@@ -55,7 +55,7 @@ echo "📊 [3] v4 Multi-Timeframe Aggregation"
 python3 << 'EOF'
 import duckdb
 try:
-    conn = duckdb.connect('/home/trading_ceo/python-trader/varaha/data/varaha_data.duckdb', read_only=True)
+    conn = duckdb.connect('/home/trading_ceo/projects/varaha/data/varaha_data.duckdb', read_only=True)
 
     # Check if table exists
     tables = conn.execute("SELECT table_name FROM information_schema.tables WHERE table_name='market_data_aggregated'").fetchall()
@@ -116,7 +116,7 @@ from datetime import datetime, timedelta
 import duckdb
 
 try:
-    conn = duckdb.connect('/home/trading_ceo/python-trader/varaha/data/varaha_data.duckdb', read_only=True)
+    conn = duckdb.connect('/home/trading_ceo/projects/varaha/data/varaha_data.duckdb', read_only=True)
 
     latest = conn.execute('''
         SELECT MAX(timestamp) FROM market_data

@@ -11,6 +11,8 @@ from typing import Dict, Optional
 from datetime import datetime
 from math import log, sqrt, exp
 
+from config.lot_size import get_lot_size
+
 logger = logging.getLogger("Backtester")
 
 # ============================================================
@@ -120,8 +122,9 @@ class IronFlyBacktester:
             # P&L = credit received - debit to close (per lot)
             pnl_per_lot = entry_credit - exit_debit
 
-            # Multiply by lot size (1 lot NIFTY = 75 multiplier)
-            NIFTY_MULTIPLIER = 75
+            # Multiply by lot size — sourced live from scrip_master
+            # (config/lot_size.py), was hardcoded stale 75 (2026-07-30).
+            NIFTY_MULTIPLIER = get_lot_size("NIFTY")
             total_pnl = pnl_per_lot * lots * NIFTY_MULTIPLIER
 
             return_pct = (total_pnl / (max_loss * lots * NIFTY_MULTIPLIER)) * 100 if max_loss else 0

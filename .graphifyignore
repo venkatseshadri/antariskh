@@ -1,0 +1,96 @@
+# Docs/planning artifacts from initial project scaffolding, untouched 76-106
+# days (confirmed dead: single creation burst, never revisited, no trace in
+# any of the real "found live YYYY-MM-DD" incident comments across the
+# actual codebase). Excluded from graphify extraction so the graph reflects
+# current architecture, not superseded planning docs. Files themselves are
+# untouched -- this only skips them for graph purposes. Reviewed 2026-08-29.
+
+.paul/
+.planning/
+ralph/
+ralph_loop.md
+ralph_loop_full_reference.md
+promptfoo/
+docs/stories/
+docs/PORCUPINE_AUTOBUILDER.md
+docs/PORCUPINE_STATE.md
+docs/PORCUPINE_SCENARIO_CATALOGUE.md
+docs/E2E_SIM_HARNESS_DESIGN.md
+docs/E2E_SIM_HARNESS_BUILD_SPEC.md
+docs/PENGUIN_ENRICHER_LOCK_FIX.md
+docs/PENGUIN_ENRICHER_LOCK_FIX_APPLIED.md
+docs/MULTITF_DUCKDB_TO_SQLITE_CUTOVER.md
+docs/DATA_CAPTURE_REFACTOR_PLAN.md
+docs/DEEPSEEK_RALPH_LOOP.md
+docs/PRD_GOLIVE.md
+docs/OUROBOROUS.md
+docs/Varaha.pdf
+docs/Varaha_Sovereign_Constitution.md
+docs/Varaha_Sovereign_Constitution.pdf
+docs/Project_Varaha_CrewAI_Design.md
+
+config/self_improve.yaml
+
+README.md
+README_DEEPSEEK_START_HERE.md
+QUICKSTART.md
+PHASE1_README.md
+PHASE_1_DEPLOYMENT_SPEC.md
+CREW_SPEC.md
+CREWAI_HANDOFF_TESTING.md
+CREWAI_VS_LANGGRAPH_DEEPSEEK.md
+CHARTER.md
+CLAUDE_MASTER_HANDOFF.md
+BRAHMAND_MVP_SPEC.md
+BUILD_LOG.md
+AUDIT_DATA_POPULATION.md
+CRITICAL_FIXES_REQUIRED.md
+DATA_CAPTURE.md
+DATA_CAPTURE_V4.md
+DATA_CAPTURE_VALIDATION_REPORT.md
+DEEPSEEK_EXECUTION_PLAN.md
+DEEPSEEK_HANDOFF.md
+DEEPSEEK_REPORT.md
+DEEPSEEK_STATUS_LOG.md
+DEEPSEEK_TESTING_HANDOFF.md
+EXEC_REPORTING_FRAMEWORK.md
+ISSUE_UPDATE_DeepSeek.md
+RALPH_LOOP_ANALYSIS.md
+SCENARIO_COVERAGE_AND_GAPS_ANALYSIS.md
+SCENARIO_TESTING_ANALYSIS.md
+SCENARIO_TEST_PLAN.md
+SCENARIO_TEST_RESULTS.md
+SETUP_CRON.md
+TESTING_INFRASTRUCTURE.md
+TEST_LOG.md
+TRADING_DESK_VALIDATION.md
+PICOCLAW_INSTRUCTIONS.md
+SESSION_20260519.md
+QUICK_REFERENCE_MAY20.md
+ISSUES_AND_FIXES.md
+EMA_WIRING_VERIFICATION.md
+MIGRATION_PLAN.md
+ORDER_AGENT_INTEGRATION.md
+SYSTEM_INTEGRATION_GUIDE.md
+ASSET_MANAGER_GUIDE.md
+IMPLEMENTATION_SUMMARY.md
+COMPLETION_CHECKLIST.md
+BROKER_API_SAFETY.md
+MARGIN_FETCH_INTEGRATION.md
+LEG_SHIFTER_CODE_REFERENCE.md
+MORPHING_POSITION_MANAGER.md
+ARCHITECTURE.md
+diagnostic_pending_scenarios.md
+diagnostic_ta_optionchain_greeks.md
+tests/integration_test_log.txt
+
+# NOT excluded (kept, still current — 0-60 days old, or confirmed
+# code-referenced despite age): CLAUDE.md, CONTEXT.md, GAPS_AND_ROADMAP.md,
+# AGENTS_SPECIFICATION.md, config/antariksh_rules.yaml, config/instruments.yaml,
+# memory/*.md, tests/scratch/margin_paper_skip_review.md,
+# docs/ELEMENTS_OOP_ARCHITECTURE.md, docs/ORBITER_V3_SYSTEM_STATUS_20260808.md,
+# docs/SYSTEM_ARCHITECTURE_REVIEW_20260808.md, docs/DAMBUILDER_STATE.md,
+# docs/TICKET_stale_option_premiums.md, docs/SENTINEL.md, docs/WATCHER.md,
+# docs/WATCHER_SENTINEL_SUMMARY.md, docs/CLAUDE_FEEDBACK_LOOP.md,
+# docs/CODE_AUDIT_LOOP.md, docs/LOG_FILE_REFERENCE.md, docs/HOOK_POINTS.md,
+# .deepseek/instructions.md (deepseek bot is still actively committing).

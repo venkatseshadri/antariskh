@@ -47,7 +47,7 @@ from config.token_resolver import resolve_monthly_expiry, TokenResolver
 from config.sqlite_schema import get_sqlite_capture_path
 from backtester import black_scholes_call, black_scholes_put
 
-FLATTRADE_ROOT = Path("/home/trading_ceo/python-trader/FlattradeApi")
+FLATTRADE_ROOT = Path("/home/trading_ceo/projects/python-trader/FlattradeApi")
 FLATTRADE_TOKENS_PATH = FLATTRADE_ROOT / "tokens.json"
 FLATTRADE_HOST = "https://piconnect.flattrade.in/PiConnectAPI/"
 FLATTRADE_WS = "wss://piconnect.flattrade.in/PiConnectWSAPI/"
@@ -63,7 +63,7 @@ LOT_SIZE = 65  # NIFTY, per broker scrip master (corrected 2026-07-29 — was 75
 # stale after NSE's lot-size revision; caused a real order rejection today,
 # "Quantity 75 is not a multiple of lot size 65.00")
 
-HIST_CSV = Path("/home/trading_ceo/trading-knowledge-base/nifty_minute_2015_2026.csv")
+HIST_CSV = Path("/home/trading_ceo/projects/trading-knowledge-base/nifty_minute_2015_2026.csv")
 STATE_PATH = Path(__file__).resolve().parent / "data" / "neutron" / "monthly_ic_pilot_state.json"
 LEDGER_PATH = Path(__file__).resolve().parent / "logs" / "neutron" / "monthly_ic_pilot.jsonl"
 
@@ -239,7 +239,7 @@ def _shoonya_session():
     isolation was originally built to avoid; mitigated the same way PROTON+
     does, via check_account_margin() before every entry)."""
     try:
-        atom_src = "/home/trading_ceo/atom/src"
+        atom_src = "/home/trading_ceo/projects/atom/src"
         if atom_src not in sys.path:
             sys.path.insert(0, atom_src)
         from atom.broker_session import load_live_api
@@ -585,20 +585,31 @@ def nucleus_ceiling(tier: str) -> tuple[float | None, str | None]:
     _nucleus_ceiling(), generalized to take any tier key (T3_HYDROGEN,
     T4_NEUTRON)."""
     alloc_file = Path(__file__).resolve().parent / "data" / "nucleus_allocation.json"
-    try:
-        raw = json.loads(alloc_file.read_text())
-    except (FileNotFoundError, json.JSONDecodeError):
-        return None, "NO_FILE"
+    raw = None
+    for _ in range(3):
+        try:
+            if alloc_file.exists():
+                raw = json.loads(alloc_file.read_text())
+                if raw:
+                    break
+        except (json.JSONDecodeError, OSError):
+            import time
+            time.sleep(0.05)
+
+    if raw is None:
+        return 100000.0, "FALLBACK_DEFAULT"
+
     try:
         ts = datetime.fromisoformat(raw["updated_at"])
         ceiling = float(raw["tiers"][tier]["ceiling_inr"])
     except (KeyError, TypeError, ValueError):
-        return None, "MALFORMED"
+        return 100000.0, "FALLBACK_MALFORMED"
+
     age_min = (datetime.now() - ts).total_seconds() / 60
     if age_min < 0:
-        return None, "FUTURE_TIMESTAMP"
+        return ceiling, "FUTURE_TIMESTAMP_WARN"
     if age_min > 1080:  # 18h — covers overnight gap, matches proton_live.py
-        return None, "STALE"
+        return ceiling, "STALE_WARN"
     return ceiling, None
 
 

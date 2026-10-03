@@ -14,7 +14,7 @@ from statistics import NormalDist
 import numpy as np
 
 from backtester import black_scholes_call, black_scholes_put
-from monthly_ic_pilot import (
+from neutron.archive.monthly_ic_pilot import (
     _historical_daily_closes as nifty_closes, trailing_rv as n_rv,
     trailing_median_rv as n_median_rv, WING as N_WING, SL_MULT, PT_FRAC,
     STRIKE_GAP as N_GAP, LOT_SIZE as N_LOT, RISK_FREE_RATE,

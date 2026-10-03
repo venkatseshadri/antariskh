@@ -194,7 +194,7 @@ You are a **cold, disciplined quantitative analyst** on Dalal Street. You take t
   - Current utilization must support worst-case (all SL hits)
 - **Margin Calculation**
   - Shoonya SPAN margin for 2-leg spread at specific strikes
-  - Lookup from /home/trading_ceo/brahmand/data/margin_matrix.json
+  - Lookup from /home/trading_ceo/projects/brahmand/data/margin_matrix.json
   - Or call span_calculator for dynamic strikes
 - **Lot Count Authorization**
   - Lot size for NIFTY: 65
@@ -672,15 +672,15 @@ Your TRANSITION: When LIVE_MODE flag flips to True, you start forwarding to Shoo
 
 ```bash
 # Test Agent Registry
-python3 /home/trading_ceo/antariksh/registry_demo.py
+python3 /home/trading_ceo/projects/antariksh/registry_demo.py
 
 # Test Order Agent
-python3 /home/trading_ceo/brahmand/order_agent.py
+python3 /home/trading_ceo/projects/brahmand/order_agent.py
 
 # Test Full Desk (Preparation phase only)
-python3 /home/trading_ceo/antariksh/trading_desk.py --preparation-only
+python3 /home/trading_ceo/projects/antariksh/trading_desk.py --preparation-only
 
 # Test Full Session (all phases)
-python3 /home/trading_ceo/antariksh/trading_desk.py --full-session
+python3 /home/trading_ceo/projects/antariksh/trading_desk.py --full-session
 ```
 

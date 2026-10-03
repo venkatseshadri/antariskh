@@ -75,7 +75,7 @@ the root repo is not cloned (its history holds credentials). Those are done manu
 
 ## 4. Operating procedures
 
-- **Pause everything (no sudo):** `touch /home/trading_ceo/antariksh/logs/.ralph_paused`
+- **Pause everything (no sudo):** `touch /home/trading_ceo/projects/antariksh/logs/.ralph_paused`
   (both loops early-exit). Remove the file to resume.
 - **Deploy an approved branch:** `cron/deploy_gate.sh <branch> [service ...]` as the operator,
   markets closed. Refuses during a session / open position; rolls back on smoke failure.

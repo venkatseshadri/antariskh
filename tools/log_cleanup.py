@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Daily log cleanup — keep last 7 days, truncate ralph_scheduler (append-only spam).
-Called by cron: @daily python3 /home/trading_ceo/antariksh/tools/log_cleanup.py
+Called by cron: @daily python3 /home/trading_ceo/projects/antariksh/tools/log_cleanup.py
 """
 
 import os
@@ -9,8 +9,8 @@ from pathlib import Path
 from datetime import datetime, timedelta
 
 LOG_DIRS = [
-    Path("/home/trading_ceo/antariksh/logs"),
-    Path("/home/trading_ceo/brahmand/logs"),
+    Path("/home/trading_ceo/projects/antariksh/logs"),
+    Path("/home/trading_ceo/projects/brahmand/logs"),
 ]
 
 # Files that tend to balloon — truncate to last 10,000 lines instead of deleting

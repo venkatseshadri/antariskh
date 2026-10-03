@@ -17,9 +17,9 @@ import os
 from pathlib import Path
 
 FEED_ROOT = Path("/var/log/algo")
-ATOM = Path("/home/trading_ceo/atom")
-ANTARIKSH = Path("/home/trading_ceo/antariksh")
-VARAHA_DATA = Path("/home/trading_ceo/python-trader/varaha/data")
+ATOM = Path("/home/trading_ceo/projects/atom")
+ANTARIKSH = Path("/home/trading_ceo/projects/antariksh")
+VARAHA_DATA = Path("/home/trading_ceo/projects/varaha/data")
 
 # Each system: list of glob patterns (absolute) to symlink into its feed folder.
 # PROTON folder covers both proton_live (base, disabled 2026-07-21) and

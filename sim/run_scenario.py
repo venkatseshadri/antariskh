@@ -21,7 +21,7 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PROD_DB = "/home/trading_ceo/python-trader/varaha/data/capture_nifty.sqlite"
+PROD_DB = "/home/trading_ceo/projects/varaha/data/capture_nifty.sqlite"
 REDIS_PORT = "6380"
 
 SCENARIOS = {
@@ -411,7 +411,7 @@ def run(
                     "from kickoff import run_entry_pipeline; r=run_entry_pipeline('15:25');"
                     "print('KICKOFF_NO_MARKET_DATA' if r is None else 'KICKOFF_DECISION')",
                 ],
-                cwd="/home/trading_ceo/brahmand",
+                cwd="/home/trading_ceo/projects/brahmand",
                 env={**env, "BRAHMAND_SANDBOX": str(sim_root / "data")},
                 capture_output=True,
                 text=True,
@@ -587,7 +587,7 @@ def run_lifecycle(scenario: str, the_date: str | None) -> int:
         "BRAHMAND_SANDBOX": str(sim_root / "data"),
         "LIFECYCLE_MODE": cfg["mode"],
         "SIM_NOW": cfg["sim_now"],
-        "PYTHONPATH": "/home/trading_ceo:/home/trading_ceo/brahmand",
+        "PYTHONPATH": "/home/trading_ceo:/home/trading_ceo/projects/brahmand",
     }
 
     print(
@@ -598,7 +598,7 @@ def run_lifecycle(scenario: str, the_date: str | None) -> int:
 
     drv = subprocess.run(
         [sys.executable, str(ROOT / "sim" / "lifecycle_driver.py")],
-        cwd="/home/trading_ceo/brahmand",
+        cwd="/home/trading_ceo/projects/brahmand",
         env=env,
         capture_output=True,
         text=True,
@@ -650,7 +650,7 @@ def run_position_cache(the_date: str | None) -> int:
         "SIM_ROOT": str(sim_root),
         "SIM_REDIS_PORT": REDIS_PORT,
         "BRAHMAND_SANDBOX": str(sim_root / "data"),
-        "PYTHONPATH": "/home/trading_ceo:/home/trading_ceo/brahmand",
+        "PYTHONPATH": "/home/trading_ceo:/home/trading_ceo/projects/brahmand",
     }
 
     print(
@@ -661,7 +661,7 @@ def run_position_cache(the_date: str | None) -> int:
 
     drv = subprocess.run(
         [sys.executable, str(ROOT / "sim" / "position_cache_driver.py")],
-        cwd="/home/trading_ceo/brahmand",
+        cwd="/home/trading_ceo/projects/brahmand",
         env=env,
         capture_output=True,
         text=True,
@@ -722,9 +722,9 @@ def run_llm_down() -> int:
     drv = subprocess.run(
         [
             sys.executable,
-            "/home/trading_ceo/brahmand/tests/test_llm_down_coherence.py",
+            "/home/trading_ceo/projects/brahmand/tests/test_llm_down_coherence.py",
         ],
-        cwd="/home/trading_ceo/brahmand",
+        cwd="/home/trading_ceo/projects/brahmand",
         env=env,
         capture_output=True,
         text=True,
@@ -796,7 +796,7 @@ def run_multitf_trend(the_date: str | None) -> int:
         "SIM_ROOT": str(sim_root),
         "SIM_REDIS_PORT": REDIS_PORT,
         "BRAHMAND_SANDBOX": str(sim_root / "data"),
-        "PYTHONPATH": "/home/trading_ceo:/home/trading_ceo/brahmand",
+        "PYTHONPATH": "/home/trading_ceo:/home/trading_ceo/projects/brahmand",
     }
     redis_sh = str(ROOT / "sim" / "start_test_redis.sh")
 
@@ -971,7 +971,7 @@ def run_path(name: str) -> int:
         "SIM_ROOT": str(sim_root),
         "SIM_REDIS_PORT": REDIS_PORT,
         "BRAHMAND_SANDBOX": str(sim_root / "data"),
-        "PYTHONPATH": "/home/trading_ceo:/home/trading_ceo/brahmand",
+        "PYTHONPATH": "/home/trading_ceo:/home/trading_ceo/projects/brahmand",
     }
 
     print(
@@ -981,7 +981,7 @@ def run_path(name: str) -> int:
 
     drv = subprocess.run(
         [sys.executable, str(ROOT / "sim" / "path_driver.py"), str(spec_path)],
-        cwd="/home/trading_ceo/brahmand",
+        cwd="/home/trading_ceo/projects/brahmand",
         env=env,
         capture_output=True,
         text=True,

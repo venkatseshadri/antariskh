@@ -37,7 +37,7 @@ V4_SENSEX_DB_PATH = os.environ.get("ANTARIKSH_V4_SENSEX_DB", str(_V4_SENSEX_DB))
 # When ANTARIKSH_CAPTURE_BACKEND=sqlite, multi-TF reads come from capture_{index}.sqlite
 # instead of DuckDB. v3.1 enriched data (option_flow_macro) stays on DuckDB until enricher is built.
 CAPTURE_BACKEND = os.environ.get("ANTARIKSH_CAPTURE_BACKEND", "duckdb")
-_PENGUIN_DATA = Path("/home/trading_ceo/python-trader/varaha/data")
+_PENGUIN_DATA = Path("/home/trading_ceo/projects/varaha/data")
 _SQLITE_NIFTY_DB = str(_PENGUIN_DATA / "capture_nifty.sqlite")
 _SQLITE_SENSEX_DB = str(_PENGUIN_DATA / "capture_sensex.sqlite")
 

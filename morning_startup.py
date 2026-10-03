@@ -16,7 +16,7 @@ Usage:
   python3 morning_startup.py
 
 Cron (every trading day at 09:10):
-  10 9 * * 1-5 cd /home/trading_ceo/antariksh && python3 morning_startup.py >> logs/morning_startup_$(date +\%Y\%m\%d).log 2>&1
+  10 9 * * 1-5 cd /home/trading_ceo/projects/antariksh && python3 morning_startup.py >> logs/morning_startup_$(date +\%Y\%m\%d).log 2>&1
 """
 
 import sys

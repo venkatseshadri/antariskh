@@ -12,6 +12,11 @@ backstop always active.
 
 Own state/ledger — zeros writes to weekly_ic_pilot.py's files.
 """
+import sys
+import os
+projects_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../projects"))
+if projects_dir not in sys.path:
+    sys.path.insert(0, projects_dir)
 
 import json
 import numpy as np
@@ -21,7 +26,7 @@ from pathlib import Path
 from config.lot_size import get_lot_size
 from config.token_resolver import resolve_weekly_expiry, TokenResolver
 from backtester import black_scholes_call, black_scholes_put
-from monthly_ic_pilot import (
+from neutron.archive.monthly_ic_pilot import (
     combined_daily_closes,
     trailing_rv,
     trailing_median_rv,
@@ -31,6 +36,7 @@ from monthly_ic_pilot import (
     PT_FRAC,
     RISK_FREE_RATE,
 )
+from elements.action_types import ENTER, EXIT
 from orbiter_monthly import (
     _read_enriched_row,
     _f,
@@ -113,10 +119,7 @@ def _resolve_two_legs(
         nifty_spot=spot if instrument == "NIFTY" else None,
         sensex_spot=spot if instrument == "SENSEX" else None,
     )
-    if instrument == "NIFTY":
-        rows = tr.resolve_weekly_nifty_for_expiry(expiry, atm_range=atm_range)
-    else:
-        rows = tr.resolve_weekly_sensex_for_expiry(expiry, atm_range=atm_range)
+    rows = tr.resolve_for_expiry(instrument, "weekly", expiry, atm_range=atm_range)
     by_key = {(row["strike"], row["opt_type"]): row for row in rows}
     return {"short": by_key.get((short_k, opt_type)), "hedge": by_key.get((hedge_k, opt_type))}
 
@@ -260,7 +263,7 @@ def _try_enter(instrument: str, closes, today: date, now: datetime) -> dict:
     }
     event = {
         "instrument": instrument,
-        "action": "ENTER",
+        "action": ENTER,
         "entry_rv": entry_rv,
         "median_rv": median_rv,
         "structure": structure,
@@ -310,7 +313,7 @@ def _mark_open_cycle(state: dict, cycle: dict, closes, today: date, now: datetim
             state["open_cycle"] = None
             _save_state(state)
             event = {
-                "action": "EXIT",
+                "action": EXIT,
                 "instrument": instrument,
                 "spot": S,
                 "exits": events,
@@ -393,7 +396,7 @@ def _mark_open_cycle(state: dict, cycle: dict, closes, today: date, now: datetim
         state["last_closed"] = instrument
         _save_state(state)
         event = {
-            "action": "EXIT",
+            "action": EXIT,
             "instrument": instrument,
             "spot": S,
             "exits": events,
@@ -447,7 +450,7 @@ def run_daily(now: datetime = None) -> dict:
             combined_daily_closes() if instrument == "NIFTY" else combined_daily_closes_sensex()
         )
         result = _mark_open_cycle(state, cycle, closes, today, now)
-        if result["action"] == "EXIT":
+        if result["action"] == EXIT:
             exits = result.get("exits", [])
             reasons = [e.get("reason") for e in exits]
 
@@ -459,7 +462,7 @@ def run_daily(now: datetime = None) -> dict:
                     else combined_daily_closes_sensex()
                 )
                 opp_result = _try_enter(opposite, opp_closes, today, now)
-                if opp_result.get("action") == "ENTER":
+                if opp_result.get("action") == ENTER:
                     state["open_cycle"] = opp_result["cycle"]
                 else:
                     state["last_closed"] = instrument
@@ -469,7 +472,7 @@ def run_daily(now: datetime = None) -> dict:
             if "SL" in reasons and today < date.fromisoformat(cycle["expiry"]):
                 # SL on non-expiry day — theta still live, re-enter same
                 same_result = _try_enter(instrument, closes, today, now)
-                if same_result.get("action") == "ENTER":
+                if same_result.get("action") == ENTER:
                     state["open_cycle"] = same_result["cycle"]
                 else:
                     state["last_closed"] = instrument
@@ -481,7 +484,7 @@ def run_daily(now: datetime = None) -> dict:
     instrument = _choose_next_instrument(state, now)
     closes = combined_daily_closes() if instrument == "NIFTY" else combined_daily_closes_sensex()
     result = _try_enter(instrument, closes, today, now)
-    if result.get("action") == "ENTER":
+    if result.get("action") == ENTER:
         state["open_cycle"] = result["cycle"]
         _save_state(state)
     return result

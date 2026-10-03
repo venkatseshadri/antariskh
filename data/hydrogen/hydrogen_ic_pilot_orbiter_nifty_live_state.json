@@ -1,0 +1,85 @@
+{
+  "stranded_legs": {
+    "cycle": {
+      "instrument": "NIFTY",
+      "entry_date": "2026-09-30",
+      "entry_ts": "2026-09-30T10:45:07.133960",
+      "expiry": "2026-10-13",
+      "structure": "bear_call_spread",
+      "phase": "CONSOLIDATION",
+      "spot_entry": 22702.75,
+      "lot_size": 65,
+      "put": {
+        "instrument": "NIFTY",
+        "short_k": 22100,
+        "hedge_k": 21950,
+        "opt_type": "PE",
+        "legs": {
+          "short": {
+            "exchange": "NFO",
+            "token": "44585",
+            "tsym": "NIFTY13OCT26P22100",
+            "strike": 22100,
+            "opt_type": "PE"
+          },
+          "hedge": {
+            "exchange": "NFO",
+            "token": "44571",
+            "tsym": "NIFTY13OCT26P21950",
+            "strike": 21950,
+            "opt_type": "PE"
+          }
+        },
+        "sigma": 0.10796097124906168,
+        "entry_credit": 18.049999999999997,
+        "entry_short_ltp": 58.5,
+        "dynamic_sl": 79.0,
+        "pricing_source": "real",
+        "entry_leg_prices": {
+          "short": 58.5,
+          "hedge": 40.45
+        },
+        "sl_order_ids": {
+          "short": "26100100011422"
+        }
+      },
+      "call": {
+        "instrument": "NIFTY",
+        "short_k": 23200,
+        "hedge_k": 23350,
+        "opt_type": "CE",
+        "legs": {
+          "short": {
+            "exchange": "NFO",
+            "token": "44650",
+            "tsym": "NIFTY13OCT26C23200",
+            "strike": 23200,
+            "opt_type": "CE"
+          },
+          "hedge": {
+            "exchange": "NFO",
+            "token": "44656",
+            "tsym": "NIFTY13OCT26C23300",
+            "strike": 23300,
+            "opt_type": "CE"
+          }
+        },
+        "sigma": 0.10796097124906168,
+        "entry_credit": 40.800000000000004,
+        "entry_short_ltp": 62.95,
+        "dynamic_sl": 37.8,
+        "pricing_source": "real",
+        "entry_leg_prices": {
+          "short": 62.95,
+          "hedge": 22.15
+        },
+        "sl_order_ids": {
+          "short": "26100100218695"
+        }
+      }
+    },
+    "reason": "resting_sl_fired_unreconciled",
+    "side": "put",
+    "broker": "SHOONYA"
+  }
+}

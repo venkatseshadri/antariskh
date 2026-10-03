@@ -20,7 +20,7 @@ import random
 
 class QuackPOC:
     def __init__(self):
-        self.db_path = "/home/trading_ceo/antariksh/poc_quack_test.duckdb"
+        self.db_path = "/home/trading_ceo/projects/antariksh/poc_quack_test.duckdb"
         self.quack_port = 4242
         self.quack_process = None
         self.log_prefix = "[QuackPOC]"

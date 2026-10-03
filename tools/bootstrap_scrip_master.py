@@ -19,7 +19,7 @@ import duckdb
 
 from config.token_resolver import MASTER_DIR, _download_master
 
-DB_PATH = Path("/home/trading_ceo/antariksh/data/static_metadata.db")
+DB_PATH = Path("/home/trading_ceo/projects/antariksh/data/static_metadata.db")
 
 
 def init_schema():

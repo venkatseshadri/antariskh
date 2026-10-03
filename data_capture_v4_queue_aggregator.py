@@ -39,7 +39,7 @@ def _connect_write(db_path, retries: int = 8, backoff: float = 0.5):
     raise last
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, "/home/trading_ceo/brahmand")
+sys.path.insert(0, "/home/trading_ceo/projects/brahmand")
 
 from ema_aggregator import update_ema
 
@@ -64,7 +64,7 @@ class MultiTFAggregatorQueue:
 
         if duckdb_path is None:
             duckdb_path = (
-                "/home/trading_ceo/python-trader/varaha/data/market_data_multitf.duckdb"
+                "/home/trading_ceo/projects/varaha/data/market_data_multitf.duckdb"
             )
 
         self.db_path = Path(duckdb_path)
@@ -83,7 +83,7 @@ class MultiTFAggregatorQueue:
             self.log(f"⚠️ Redis connection failed: {e}")
 
         # Initialize log file path (sandbox log dir under SIM_MODE, else prod)
-        self.log_dir = _sim_log_dir() or Path("/home/trading_ceo/brahmand/logs")
+        self.log_dir = _sim_log_dir() or Path("/home/trading_ceo/projects/brahmand/logs")
         self.log_dir.mkdir(parents=True, exist_ok=True)
 
         # Initialize table if needed
@@ -945,7 +945,7 @@ class MultiTFAggregatorQueue:
                 pass
 
         # 2. EMA file age: warn if stale >5 minutes
-        ema_file = Path("/home/trading_ceo/brahmand/data/ema_state/60min/ema_20.json")
+        ema_file = Path("/home/trading_ceo/projects/brahmand/data/ema_state/60min/ema_20.json")
         if ema_file.exists():
             try:
                 state = json.loads(ema_file.read_text())
@@ -974,7 +974,7 @@ class MultiTFAggregatorQueue:
                 pass
 
         # 4. Entry check age: warn if latest signal >5 minutes old
-        ec_file = Path("/home/trading_ceo/antariksh/logs/entry_check_latest.json")
+        ec_file = Path("/home/trading_ceo/projects/antariksh/logs/entry_check_latest.json")
         if ec_file.exists():
             try:
                 state = json.loads(ec_file.read_text())
@@ -1012,7 +1012,7 @@ def main():
 
     index_name = args.index
     db_path = args.db or (
-        "/home/trading_ceo/python-trader/varaha/data/"
+        "/home/trading_ceo/projects/varaha/data/"
         f"market_data_multitf_{index_name.lower()}.duckdb"
     )
 

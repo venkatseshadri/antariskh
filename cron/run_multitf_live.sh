@@ -4,7 +4,7 @@
 # The --live process self-exits after 15:35, so cron re-launches it each session.
 #
 # Usage (cron):
-#   */5 9-15 * * 1-5 /home/trading_ceo/antariksh/cron/run_multitf_live.sh
+#   */5 9-15 * * 1-5 /home/trading_ceo/projects/antariksh/cron/run_multitf_live.sh
 
 set -e
 

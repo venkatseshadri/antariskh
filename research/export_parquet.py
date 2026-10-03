@@ -24,7 +24,7 @@ def _capture_path(instrument: str) -> Path:
     return Path(
         os.environ.get(
             "CAPTURE_SQLITE",
-            f"/home/trading_ceo/python-trader/varaha/data/capture_{instrument.lower()}.sqlite",
+            f"/home/trading_ceo/projects/varaha/data/capture_{instrument.lower()}.sqlite",
         )
     )
 

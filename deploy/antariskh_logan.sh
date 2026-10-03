@@ -4,7 +4,7 @@
 #        /logan last    → returns the last saved report without re-scanning
 
 QUERY="${1:-now}"
-REPORT_FILE="/home/trading_ceo/antariksh/logs/last_report.md"
+REPORT_FILE="/home/trading_ceo/projects/antariksh/logs/last_report.md"
 
 if [ "$QUERY" == "last" ]; then
     if [ -f "$REPORT_FILE" ]; then
@@ -16,5 +16,5 @@ if [ "$QUERY" == "last" ]; then
     fi
 else
     echo "Scanning logs (may take a few seconds)..."
-    cd /home/trading_ceo/antariksh && /usr/bin/python3 tools/log_analyzer.py --now 2>&1
+    cd /home/trading_ceo/projects/antariksh && /usr/bin/python3 tools/log_analyzer.py --now 2>&1
 fi

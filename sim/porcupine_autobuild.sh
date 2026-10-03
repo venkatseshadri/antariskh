@@ -10,7 +10,7 @@
 #
 # Env: DRY=1 skips the claude call (plumbing test, ₹0).
 set -uo pipefail
-cd /home/trading_ceo/antariksh || exit 1
+cd /home/trading_ceo/projects/antariksh || exit 1
 LOG=sim/logs/autobuild.log
 PAUSE=sim/.autobuild_paused
 ATTEMPTS=sim/.autobuild_attempts

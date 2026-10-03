@@ -3,7 +3,7 @@
 # One-shot, cron-fired every 15 min during market hours. Paper only.
 # Separate state/ledger/lock from all other pilots. NOT YET INSTALLED.
 #
-#   0,15,30,45 9-15 * * 1-5 /home/trading_ceo/antariksh/cron/run_monthly_ic_pilot_orbiter_sensex.sh
+#   0,15,30,45 9-15 * * 1-5 /home/trading_ceo/projects/antariksh/cron/run_monthly_ic_pilot_orbiter_sensex.sh
 
 set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -17,4 +17,4 @@ exec {LOCK_FD}>"$LOCK_FILE"
 if ! flock -n "$LOCK_FD"; then exit 0; fi
 cd "$PROJECT_DIR"
 echo "----- $(date '+%F %T') -----" >> "$LOG_FILE"
-"$PYTHON_BIN" monthly_ic_pilot_orbiter.py SENSEX >> "$LOG_FILE" 2>&1
+PYTHONPATH="$PROJECT_DIR/../projects:$PROJECT_DIR" "$PYTHON_BIN" ../projects/neutron/trader.py SENSEX >> "$LOG_FILE" 2>&1

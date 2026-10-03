@@ -21,7 +21,7 @@ import sys
 
 class QuackWorking:
     def __init__(self):
-        self.db_path = "/home/trading_ceo/antariksh/poc_quack_test.duckdb"
+        self.db_path = "/home/trading_ceo/projects/antariksh/poc_quack_test.duckdb"
         self.quack_port = 9494
         self.quack_host = "localhost"
         self.token = "antariksh_secret_token"

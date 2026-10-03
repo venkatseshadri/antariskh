@@ -75,12 +75,12 @@ minute, so a tight loop wastes cycles. Recommended (`/etc/cron.d/antariksh-code-
 ```cron
 # Incremental review every 20 min, every day — chips through the backlog 60 files/run,
 # re-reviews anything changed/stale. Manifest tracks per-file review state.
-*/20 * * * *  trading_ceo  cd /home/trading_ceo/antariksh && \
+*/20 * * * *  trading_ceo  cd /home/trading_ceo/projects/antariksh && \
     /usr/bin/python3 -m ralph.code_audit_loop --mode incremental \
     >> logs/code_audit.log 2>&1
 
 # Full nightly review of everything that needs it (semantic LLM backend if CODE_AUDIT_LLM_CMD set)
-30 1 * * *  trading_ceo  cd /home/trading_ceo/antariksh && \
+30 1 * * *  trading_ceo  cd /home/trading_ceo/projects/antariksh && \
     /usr/bin/python3 -m ralph.code_audit_loop --mode full \
     >> logs/code_audit.log 2>&1
 ```

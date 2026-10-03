@@ -2,8 +2,8 @@
 # Entry Check Daemon Startup Script
 # Launched by cron at 09:15 to generate fresh entry signals every 5 min
 
-LOGDIR="/home/trading_ceo/antariksh/logs"
-DAEMON_SCRIPT="/home/trading_ceo/antariksh/entry_check_daemon.py"
+LOGDIR="/home/trading_ceo/projects/antariksh/logs"
+DAEMON_SCRIPT="/home/trading_ceo/projects/antariksh/entry_check_daemon.py"
 
 # Create logs dir if needed
 mkdir -p "$LOGDIR"

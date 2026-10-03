@@ -1,0 +1,62 @@
+{
+  "open_position": null,
+  "orbiter_position": {
+    "index": "NIFTY",
+    "entry_date": "2026-08-13",
+    "entry_ts": "2026-08-13T15:31:47.810359",
+    "expiry": "2026-08-18",
+    "structure": "iron_condor",
+    "phase": "CONSOLIDATION",
+    "spot_entry": 24353.35,
+    "sigma": 0.0323292561502571,
+    "qty": 65,
+    "put": {
+      "short_k": 24300,
+      "hedge_k": 24250,
+      "opt_type": "PE",
+      "entry_credit": 11.950000000000003,
+      "entry_short_ltp": 46.0,
+      "dynamic_sl": 62.1,
+      "legs": {
+        "short": {
+          "exchange": "NFO",
+          "token": "45103",
+          "tsym": "NIFTY18AUG26P24300",
+          "strike": 24300,
+          "opt_type": "PE"
+        },
+        "hedge": {
+          "exchange": "NFO",
+          "token": "45101",
+          "tsym": "NIFTY18AUG26P24250",
+          "strike": 24250,
+          "opt_type": "PE"
+        }
+      }
+    },
+    "call": {
+      "short_k": 24450,
+      "hedge_k": 24500,
+      "opt_type": "CE",
+      "entry_credit": 22.5,
+      "entry_short_ltp": 95.8,
+      "dynamic_sl": 129.33,
+      "legs": {
+        "short": {
+          "exchange": "NFO",
+          "token": "45108",
+          "tsym": "NIFTY18AUG26C24450",
+          "strike": 24450,
+          "opt_type": "CE"
+        },
+        "hedge": {
+          "exchange": "NFO",
+          "token": "45110",
+          "tsym": "NIFTY18AUG26C24500",
+          "strike": 24500,
+          "opt_type": "CE"
+        }
+      }
+    }
+  }
+}

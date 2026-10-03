@@ -16,7 +16,7 @@ import gspread
 from google.oauth2.service_account import Credentials
 
 SCOPE = ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"]
-CREDS_PATH = Path("/home/trading_ceo/python-trader/orbiter/bot/credentials.json")
+CREDS_PATH = Path("/home/trading_ceo/projects/python-trader/orbiter/bot/credentials.json")
 SHEET_NAME = "ATOM Trade Validation Ledger"
 SHARE_WITH_EMAIL = "venkatseshadri@gmail.com"
 

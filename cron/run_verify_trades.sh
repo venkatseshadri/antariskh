@@ -7,5 +7,5 @@
 # Installed in root crontab (same user that owns atom_state.sqlite).
 
 set -e
-cd /home/trading_ceo/antariksh
+cd /home/trading_ceo/projects/antariksh
 /usr/bin/python3 verify_trades.py && /usr/bin/python3 verify_sheets.py

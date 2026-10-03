@@ -5,7 +5,7 @@
 
 set -e
 
-PROJECT_ROOT="/home/trading_ceo/antariksh"
+PROJECT_ROOT="/home/trading_ceo/projects/antariksh"
 VENV="$PROJECT_ROOT/.venv/bin/activate"
 LOG_DIR="$PROJECT_ROOT/logs"
 

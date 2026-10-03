@@ -1,0 +1,44 @@
+{
+  "open_cycle": {
+    "entry_date": "2026-07-22",
+    "expiry": "2026-07-28",
+    "spot_entry": 24193.05,
+    "sp": 23850,
+    "lp": 23700,
+    "sc": 24550,
+    "lc": 24700,
+    "sigma": 0.11717964439855824,
+    "credit": 36.90491040439338,
+    "legs": {
+      "short_put": {
+        "exchange": "NFO",
+        "token": "63934",
+        "tsym": "NIFTY28JUL26P23850",
+        "strike": 23850,
+        "opt_type": "PE"
+      },
+      "long_put": {
+        "exchange": "NFO",
+        "token": "63926",
+        "tsym": "NIFTY28JUL26P23700",
+        "strike": 23700,
+        "opt_type": "PE"
+      },
+      "short_call": {
+        "exchange": "NFO",
+        "token": "63961",
+        "tsym": "NIFTY28JUL26C24550",
+        "strike": 24550,
+        "opt_type": "CE"
+      },
+      "long_call": {
+        "exchange": "NFO",
+        "token": "63967",
+        "tsym": "NIFTY28JUL26C24700",
+        "strike": 24700,
+        "opt_type": "CE"
+      }
+    },
+    "entry_leg_prices": null
+  }
+}

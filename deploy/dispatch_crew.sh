@@ -4,12 +4,12 @@
 
 CREW="$1"
 QUERY="${2:-Run scheduled task}"
-LOG="/home/trading_ceo/antariksh/logs/dispatch_${CREW}.log"
+LOG="/home/trading_ceo/projects/antariksh/logs/dispatch_${CREW}.log"
 
 echo "============================================" | tee -a "$LOG"
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Dispatching $CREW: $QUERY" | tee -a "$LOG"
 
-cd /home/trading_ceo/antariksh
+cd /home/trading_ceo/projects/antariksh
 
 # Load DeepSeek key
 if [ -z "$DEEPSEEK_API_KEY" ]; then

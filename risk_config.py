@@ -117,7 +117,7 @@ class ExecutionConfig:
     default_wing_width: int = 100
 
     # Margin matrix file path
-    margin_matrix_path: str = "/home/trading_ceo/brahmand/data/margin_matrix.json"
+    margin_matrix_path: str = "/home/trading_ceo/projects/brahmand/data/margin_matrix.json"
 
     # Order ledger file path
     order_ledger_path: str = str(Path(__file__).parent / "data" / "order_ledger.json")

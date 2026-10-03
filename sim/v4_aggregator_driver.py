@@ -24,7 +24,7 @@ if os.environ.get("SIM_MODE") != "1":
     raise SystemExit("REFUSING: SIM_MODE!=1 — v4_aggregator_driver only drives the sandbox.")
 
 ROOT = Path(__file__).resolve().parent.parent
-for p in (str(ROOT), "/home/trading_ceo/brahmand"):
+for p in (str(ROOT), "/home/trading_ceo/projects/brahmand"):
     if p not in sys.path:
         sys.path.insert(0, p)
 

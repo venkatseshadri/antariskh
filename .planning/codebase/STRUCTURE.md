@@ -7,7 +7,7 @@
 ## Top-Level Layout
 
 ```
-/home/trading_ceo/antariksh/
+/home/trading_ceo/projects/antariksh/
 ├── agents/                    # CrewAI agent definitions (EMPTY — deferred to Phase 2)
 ├── autonomy/                  # Autonomous agent runtime (EMPTY — deferred to Phase 2)
 ├── config/                    # Configuration files (YAML, JSON)
@@ -256,7 +256,7 @@ These directories exist as placeholders for future Phase 2+ development:
 
 ## External Dependencies (Outside `antariksh/`)
 
-The system depends on code in `/home/trading_ceo/python-trader/`:
+The system depends on code in `/home/trading_ceo/projects/python-trader/`:
 
 | Path | Purpose |
 |------|---------|

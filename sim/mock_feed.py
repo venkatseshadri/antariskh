@@ -10,7 +10,7 @@ Safety: refuses to run unless SIM_MODE=1 (never writes to production redis 6379)
 Usage (from antariksh root, with SIM env set):
     SIM_MODE=1 SIM_ROOT=... SIM_REDIS_PORT=6380 \
       python3 -m sim.mock_feed --instrument NIFTY \
-        --source-db /home/trading_ceo/python-trader/varaha/data/capture_nifty.sqlite \
+        --source-db /home/trading_ceo/projects/varaha/data/capture_nifty.sqlite \
         --interval 0.2 --date 2026-06-05
 """
 import argparse

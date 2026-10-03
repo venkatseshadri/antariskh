@@ -1,6 +1,6 @@
 # CONCERNS.md — Technical Debt, Security Risks, Fragile Areas
 **Generated:** 2026-05-09
-**Scope:** Full codebase audit of `/home/trading_ceo/antariksh/`
+**Scope:** Full codebase audit of `/home/trading_ceo/projects/antariksh/`
 
 ---
 

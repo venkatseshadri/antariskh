@@ -14,9 +14,9 @@ from pathlib import Path
 IST = timezone(timedelta(hours=5, minutes=30))
 TODAY = datetime.now(IST).strftime("%Y-%m-%d")
 HHMM = datetime.now(IST).strftime("%H:%M")
-DATA = Path("/home/trading_ceo/python-trader/varaha/data")
+DATA = Path("/home/trading_ceo/projects/varaha/data")
 KICK_LOG = Path(
-    f"/home/trading_ceo/brahmand/logs/kickoff_{datetime.now(IST).strftime('%Y%m%d')}.log"
+    f"/home/trading_ceo/projects/brahmand/logs/kickoff_{datetime.now(IST).strftime('%Y%m%d')}.log"
 )
 
 
@@ -102,7 +102,7 @@ def _kalki_block() -> str:
     """Tag kalki dev-loop + claude rate/quota status into the health publish."""
     try:
         r = subprocess.run(
-            ["python3", "/home/trading_ceo/kalki/scripts/kalki_oneline.py"],
+            ["python3", "/home/trading_ceo/projects/kalki/scripts/kalki_oneline.py"],
             capture_output=True, text=True, timeout=8,
         )
         return r.stdout.strip() or "🛠️ KALKI: no status"

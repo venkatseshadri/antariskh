@@ -60,5 +60,5 @@ Log access: /var/log/algo/{atom_plus,proton,neutron,hydrogen,penguin}/
      for stale bar ages. Monitors order_updates table staleness (>24h idle).
      All read from persisted files — WATCHER never touches live WS socket.
 
-Documentation: /home/trading_ceo/antariksh/docs/LOG_FILE_REFERENCE.md
+Documentation: /home/trading_ceo/projects/antariksh/docs/LOG_FILE_REFERENCE.md
 Architecture:  Google Doc — "Trading System Validation Architecture"

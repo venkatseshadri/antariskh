@@ -73,10 +73,10 @@ Retrofitted ORBITER v3.0 specs into `proton_live.py` following the same `use_orb
 
 ```
 # NUCLEUS — offsets 2 min before PROTON+ to guarantee fresh allocation file
-13,28,43,58 8-15 * * 1-5 /home/trading_ceo/antariksh/cron/run_nucleus.sh
+13,28,43,58 8-15 * * 1-5 /home/trading_ceo/projects/antariksh/cron/run_nucleus.sh
 
 # PROTON+ ORBITER v3.0 Tier 2 LIVE — real-money, nearest-expiry entry, roll-forward
-0,15,30,45 9-15 * * 1-5 /home/trading_ceo/antariksh/cron/run_proton_plus_live.sh
+0,15,30,45 9-15 * * 1-5 /home/trading_ceo/projects/antariksh/cron/run_proton_plus_live.sh
 ```
 
 ## Key files

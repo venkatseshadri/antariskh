@@ -3,8 +3,8 @@
 # Generates fresh entry signals every 5 minutes during market hours
 # Runs 09:15-15:30 IST weekdays
 
-cd /home/trading_ceo/antariksh
-LOG=/home/trading_ceo/antariksh/logs/entry_check_loop.log
+cd /home/trading_ceo/projects/antariksh
+LOG=/home/trading_ceo/projects/antariksh/logs/entry_check_loop.log
 
 exec >> "$LOG" 2>&1
 

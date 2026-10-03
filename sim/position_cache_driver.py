@@ -15,7 +15,7 @@ from pathlib import Path
 if os.environ.get("SIM_MODE") != "1":
     raise SystemExit("REFUSING: SIM_MODE!=1 — position_cache_driver only drives the sandbox.")
 
-for p in ("/home/trading_ceo/brahmand", "/home/trading_ceo"):
+for p in ("/home/trading_ceo/projects/brahmand", "/home/trading_ceo"):
     if p not in sys.path:
         sys.path.insert(0, p)
 

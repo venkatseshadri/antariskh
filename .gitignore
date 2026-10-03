@@ -35,3 +35,10 @@ data/live/*.db
 data/*.sqlite
 tests/_cap_test*.sqlite
 data/export/
+*.log
+*.csv
+*.sqlite
+*.tar.gz
+*.db
+__pycache__/
+*.parquet

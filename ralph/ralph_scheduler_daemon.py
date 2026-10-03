@@ -46,9 +46,9 @@ if not os.environ.get("DEEPSEEK_API_KEY"):
         else:
             logger.warning("No API keys found in security.yml")
     except PermissionError:
-        # Running as non-root — try /home/trading_ceo/antariksh/.env
+        # Running as non-root — try /home/trading_ceo/projects/antariksh/.env
         try:
-            with open("/home/trading_ceo/antariksh/.env") as f:
+            with open("/home/trading_ceo/projects/antariksh/.env") as f:
                 for line in f:
                     line = line.strip()
                     if line.startswith("DEEPSEEK_API_KEY="):

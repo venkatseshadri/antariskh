@@ -54,10 +54,10 @@ LOG_SOURCES = [
     ("logs/ralph_scheduler.log", "Ralph Scheduler", "high"),
     ("logs/ralph*.log", "Ralph Loop", "high"),
     # Python-trader logs (sibling project)
-    ("/home/trading_ceo/python-trader/*.log", "Python Trader", "medium"),
-    ("/home/trading_ceo/python-trader/logs/*.log", "Trader Logs", "low"),
+    ("/home/trading_ceo/projects/python-trader/*.log", "Python Trader", "medium"),
+    ("/home/trading_ceo/projects/python-trader/logs/*.log", "Trader Logs", "low"),
     # Scheduler & cron logs
-    ("/home/trading_ceo/python-trader/logs/system/*.log", "System Logs", "medium"),
+    ("/home/trading_ceo/projects/python-trader/logs/system/*.log", "System Logs", "medium"),
 ]
 
 # Cron/syslog scanning (via journal, not glob)

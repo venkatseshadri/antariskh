@@ -733,18 +733,18 @@ def create_execution_agent(config: dict) -> Agent:
 - CrewAI official docs `/websites/crewai_en` — Agent creation, hierarchical process, task delegation
 
 ### Secondary (MEDIUM confidence)
-- `/home/trading_ceo/antariksh/trading_desk.py` (1702 lines) — Existing 6-agent CrewAI patterns: InfoFlows, DeskState, engine functions, agent definitions [VERIFIED: code review]
-- `/home/trading_ceo/antariksh/crew_structure.py` (967 lines) — RiskGuardEngine, AuditorEngine, tool patterns [VERIFIED: code review]
-- `/home/trading_ceo/antariksh/broker_manager.py` (317 lines) — Dual broker abstraction, mock mode [VERIFIED: code review]
-- `/home/trading_ceo/antariksh/config_loader.py` (64 lines) — Agent config loading pattern [VERIFIED: code review]
-- `/home/trading_ceo/antariksh/config/agents.json` (110 lines) — Agent identity definitions [VERIFIED: code review]
-- `/home/trading_ceo/antariksh/config/antariksh_rules.yaml` (302 lines) — L3 parameters, capital limits, strategy config [VERIFIED: code review]
-- `/home/trading_ceo/antariksh/ARCHITECTURE.md` (416 lines) — Full system architecture, crew inventory [VERIFIED: code review]
-- `/home/trading_ceo/antariksh/GAPS_AND_ROADMAP.md` (169 lines) — Mock status, production wiring gaps [VERIFIED: code review]
-- `/home/trading_ceo/antariksh/crews/pa_crew.py` (132 lines) — Post-Mortem crew pattern reference [VERIFIED: code review]
-- `/home/trading_ceo/antariksh/tools/execution_tools.py` (621 lines) — BaseTool + Pydantic args_schema pattern [VERIFIED: code review]
-- `/home/trading_ceo/antariksh/tools/risk_tools.py` (606 lines) — Risk monitoring with DuckDB [VERIFIED: code review]
-- `/home/trading_ceo/antariksh/tools/pa_tools.py` (427 lines) — Post-Mortem tools (review, counterfactuals, patterns) [VERIFIED: code review]
+- `/home/trading_ceo/projects/antariksh/trading_desk.py` (1702 lines) — Existing 6-agent CrewAI patterns: InfoFlows, DeskState, engine functions, agent definitions [VERIFIED: code review]
+- `/home/trading_ceo/projects/antariksh/crew_structure.py` (967 lines) — RiskGuardEngine, AuditorEngine, tool patterns [VERIFIED: code review]
+- `/home/trading_ceo/projects/antariksh/broker_manager.py` (317 lines) — Dual broker abstraction, mock mode [VERIFIED: code review]
+- `/home/trading_ceo/projects/antariksh/config_loader.py` (64 lines) — Agent config loading pattern [VERIFIED: code review]
+- `/home/trading_ceo/projects/antariksh/config/agents.json` (110 lines) — Agent identity definitions [VERIFIED: code review]
+- `/home/trading_ceo/projects/antariksh/config/antariksh_rules.yaml` (302 lines) — L3 parameters, capital limits, strategy config [VERIFIED: code review]
+- `/home/trading_ceo/projects/antariksh/ARCHITECTURE.md` (416 lines) — Full system architecture, crew inventory [VERIFIED: code review]
+- `/home/trading_ceo/projects/antariksh/GAPS_AND_ROADMAP.md` (169 lines) — Mock status, production wiring gaps [VERIFIED: code review]
+- `/home/trading_ceo/projects/antariksh/crews/pa_crew.py` (132 lines) — Post-Mortem crew pattern reference [VERIFIED: code review]
+- `/home/trading_ceo/projects/antariksh/tools/execution_tools.py` (621 lines) — BaseTool + Pydantic args_schema pattern [VERIFIED: code review]
+- `/home/trading_ceo/projects/antariksh/tools/risk_tools.py` (606 lines) — Risk monitoring with DuckDB [VERIFIED: code review]
+- `/home/trading_ceo/projects/antariksh/tools/pa_tools.py` (427 lines) — Post-Mortem tools (review, counterfactuals, patterns) [VERIFIED: code review]
 
 ### Tertiary (LOW confidence — not verified)
 - Brahmand design file `/opt/hayagreeva/cloud_sync/CrewAI_Export` — UNREADABLE (permission denied). All Brahmand design knowledge reconstructed from CONTEXT.md decisions and existing codebase patterns.

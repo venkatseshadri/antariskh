@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
 
 from sim import sim_env
 
-PROD_CAPTURE = "/home/trading_ceo/python-trader/varaha/data/capture_nifty.sqlite"
+PROD_CAPTURE = "/home/trading_ceo/projects/varaha/data/capture_nifty.sqlite"
 
 
 def _clear():

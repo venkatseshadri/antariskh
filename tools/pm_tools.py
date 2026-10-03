@@ -250,7 +250,7 @@ def _connect_shoonya_for_span():
     """
     import importlib.util, yaml
 
-    cred_path = Path("/home/trading_ceo/python-trader/Shoonya_oAuthAPI-py/cred.yml")
+    cred_path = Path("/home/trading_ceo/projects/python-trader/Shoonya_oAuthAPI-py/cred.yml")
     if not cred_path.exists():
         raise FileNotFoundError(f"Shoonya cred.yml not found at {cred_path}")
 
@@ -259,7 +259,7 @@ def _connect_shoonya_for_span():
 
     spec = importlib.util.spec_from_file_location(
         "shoonya_api_helper",
-        "/home/trading_ceo/python-trader/Shoonya_oAuthAPI-py/api_helper.py",
+        "/home/trading_ceo/projects/python-trader/Shoonya_oAuthAPI-py/api_helper.py",
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

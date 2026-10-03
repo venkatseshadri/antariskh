@@ -4,8 +4,8 @@
 # prints a concise report (picoclaw delivers it to Telegram). Makes NO code
 # changes — building PORCUPINE stays human-in-loop. Cron: weekdays 11:00 & 16:00.
 set -uo pipefail
-cd /home/trading_ceo/antariksh || exit 1
-PROD=/home/trading_ceo/python-trader/varaha/data/capture_nifty.sqlite
+cd /home/trading_ceo/projects/antariksh || exit 1
+PROD=/home/trading_ceo/projects/varaha/data/capture_nifty.sqlite
 ALERT=0
 echo "🦔 PORCUPINE tick — $(date '+%F %T %Z')"
 echo "────────────────────────────"

@@ -132,7 +132,7 @@ Recommendation: Skip for Phase 1. Test during live soak window (week 1).
 
 ### Directory Structure
 ```
-/home/trading_ceo/antariksh/
+/home/trading_ceo/projects/antariksh/
 ├── crew_structure.py (809 lines)
 │   ├── 7 agents defined (Orchestrator, Scanner, Strategist, Executor, 
 │   │                      Sentinel, Risk Guard, Auditor)
@@ -243,7 +243,7 @@ Recommendation: Skip for Phase 1. Test during live soak window (week 1).
 
 ### Full Scenario Suite
 ```bash
-cd /home/trading_ceo/antariksh
+cd /home/trading_ceo/projects/antariksh
 export PYTHONPATH=/home/trading_ceo:$PYTHONPATH
 export ANTARIKSH_MOCK_MODE=1
 
@@ -272,7 +272,7 @@ python3 -m pytest tests/test_scenarios.py::test_RM_04_30day_dd_breach -v
 python3 -m pytest tests/test_scenarios.py::test_RM_05_free_cash_floor_breach -v
 
 # Check JSONL log writing
-ls -la /home/trading_ceo/antariksh/logs/cfo_audit_*.jsonl
+ls -la /home/trading_ceo/projects/antariksh/logs/cfo_audit_*.jsonl
 
 # Verify no syntax errors in crew
 python3 -c "import sys; sys.path.insert(0, '/home/trading_ceo'); from antariksh import crew_structure; print('✅ crew_structure imports OK')"
@@ -346,7 +346,7 @@ def test_RM_02_second_sl_hard_halt():
 ## Part 9: Handoff Communication Protocol
 
 ### DeepSeek Updates Status Here
-**File:** `/home/trading_ceo/antariksh/DEEPSEEK_STATUS_LOG.md`
+**File:** `/home/trading_ceo/projects/antariksh/DEEPSEEK_STATUS_LOG.md`
 
 Format:
 ```markdown
@@ -358,7 +358,7 @@ Format:
 
 ### Claude Reads & Responds
 - Reviews status log daily (or when pinged)
-- Writes clarifications to `/home/trading_ceo/antariksh/CLAUDE_RESPONSE_LOG.md`
+- Writes clarifications to `/home/trading_ceo/projects/antariksh/CLAUDE_RESPONSE_LOG.md`
 - No back-and-forth chat; documents only
 
 ### Commit Messages

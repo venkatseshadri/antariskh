@@ -24,7 +24,7 @@ This keeps `CONTEXT.md` fresh so the next session starts with zero discovery ove
 
 When answering questions about the antariksh codebase:
 
-1. **First**: `code-review-graph` MCP tools (per cross-repo CLAUDE.md) for structural questions, OR `/graphify query` (`graphify-out/graph.json`) for semantic/architecture questions
+1. **First**: `/graphify query` (`graphify-out/graph.json`) for structural/architecture questions
 2. **Second**: Read individual files only when preparing to edit
 3. **Never**: Repo-wide `grep -r` or sequential directory scans
 

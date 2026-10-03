@@ -1,0 +1,25 @@
+{
+  "run_monthly_neutron_nifty.sh": {
+    "status": "ERROR_IN_LOG",
+    "last_alerted_ts": 1790933708
+  },
+  "hydrogen_ic_pilot_orbiter_sensex": {
+    "status": "OK"
+  },
+  "hydrogen_ic_pilot_orbiter_nifty": {
+    "status": "OK"
+  },
+  "monthly_ic_pilot": {
+    "status": "OK"
+  },
+  "weekly_ic_pilot": {
+    "status": "OK"
+  },
+  "atom_paper": {
+    "status": "STALE",
+    "last_alerted_ts": 1790933708
+  },
+  "weekly_ic_pilot_orbiter": {
+    "status": "OK"
+  }
+}

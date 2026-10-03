@@ -23,7 +23,7 @@ from datetime import datetime
 if os.environ.get("SIM_MODE") != "1":
     raise SystemExit("REFUSING: SIM_MODE!=1 — path_driver only drives the sandbox.")
 
-sys.path.insert(0, "/home/trading_ceo/antariksh")  # for sim.option_pricer
+sys.path.insert(0, "/home/trading_ceo/projects/antariksh")  # for sim.option_pricer
 from sim.option_pricer import option_ltp, time_fraction  # noqa: E402
 from antariksh.config.sqlite_schema import get_sqlite_capture_path  # noqa: E402
 from trade_execution_db import add_active_trade, get_active_trades, _connect  # noqa: E402

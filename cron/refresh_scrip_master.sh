@@ -4,7 +4,7 @@
 # download + full rebuild). Filed as antariksh T25 (DAMBUILDER_STATE.md).
 #
 # Usage (cron):
-#   30 8 * * 1-5 /home/trading_ceo/antariksh/cron/refresh_scrip_master.sh
+#   30 8 * * 1-5 /home/trading_ceo/projects/antariksh/cron/refresh_scrip_master.sh
 
 set -e
 

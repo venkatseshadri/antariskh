@@ -7,7 +7,7 @@ production code is a no-op. See docs/E2E_SIM_HARNESS_BUILD_SPEC.md.
 
 Contract:
     SIM_MODE=1
-    SIM_ROOT=/home/trading_ceo/antariksh/sim/run_<scenario>_<ts>/
+    SIM_ROOT=/home/trading_ceo/projects/antariksh/sim/run_<scenario>_<ts>/
     SIM_REDIS_PORT=6380
 """
 
@@ -16,7 +16,7 @@ from pathlib import Path
 
 # Production defaults — must match the values previously hardcoded in
 # config/sqlite_schema.py, feed.py, and the consumers/enrichers.
-_PROD_CAPTURE_DIR = Path("/home/trading_ceo/python-trader/varaha/data")
+_PROD_CAPTURE_DIR = Path("/home/trading_ceo/projects/varaha/data")
 _PROD_REDIS_PORT = 6379
 
 

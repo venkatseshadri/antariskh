@@ -32,7 +32,7 @@ import sys
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-sys.path.insert(0, "/home/trading_ceo/atom/src")
+sys.path.insert(0, "/home/trading_ceo/projects/atom/src")
 from atom.orbiter import (  # noqa: E402
     _gate1_regime_core,
     _gate1_tiger_override_core,
@@ -166,18 +166,85 @@ def gate1_tiger_override(row: dict, g1: GateResult, bar_ts: str | None = None) -
     return _gate1_tiger_override_core(row, g1, bar_ts or "", ORBITER_CFG, structure_label="IRON_CONDOR")
 
 
-def gate3_entry_abort(row: dict) -> GateResult:
-    """Gate 3: PCR-divergence entry-abort check."""
+def gate3_entry_abort(row: dict, structure: str | None = None) -> GateResult:
+    """Gate 3: PCR-divergence entry-abort check (Option A: Directional Wing Filter)."""
     pcr = _f(row.get("pcr_total"))
     if pcr is None:
         return GateResult(True, "GATE3_ENGINE", "PASSED: no PCR data (skip gate)", {})
-    bull_div = pcr < ORBITER_CFG["gate3.pcr.bull_div_thr"]
-    bear_div = pcr > ORBITER_CFG["gate3.pcr.bear_div_thr"]
-    if bull_div:
-        return GateResult(False, "GATE3_ENGINE", f"PCR={pcr:.2f} < bull_div — ABORT", {"pcr": pcr})
+
+    extreme_low = ORBITER_CFG.get("gate3.pcr.extreme_low", 0.40)
+    extreme_high = ORBITER_CFG.get("gate3.pcr.extreme_high", 1.80)
+    if pcr < extreme_low or pcr > extreme_high:
+        return GateResult(
+            False, "GATE3_ENGINE", f"PCR={pcr:.2f} extreme panic/euphoria — ABORT", {"pcr": pcr}
+        )
+
+    bull_div_thr = ORBITER_CFG["gate3.pcr.bull_div_thr"]
+    bear_div_thr = ORBITER_CFG["gate3.pcr.bear_div_thr"]
+    bull_div = pcr < bull_div_thr
+    bear_div = pcr > bear_div_thr
+
+    if structure is None:
+        if bull_div:
+            return GateResult(
+                False, "GATE3_ENGINE", f"PCR={pcr:.2f} < bull_div — ABORT", {"pcr": pcr}
+            )
+        if bear_div:
+            return GateResult(
+                False, "GATE3_ENGINE", f"PCR={pcr:.2f} > bear_div — ABORT", {"pcr": pcr}
+            )
+        return GateResult(
+            True, "GATE3_ENGINE", f"PASSED: PCR={pcr:.2f} within range", {"pcr": pcr}
+        )
+
+    # Option A: Directional Wing Filtering
     if bear_div:
-        return GateResult(False, "GATE3_ENGINE", f"PCR={pcr:.2f} > bear_div — ABORT", {"pcr": pcr})
-    return GateResult(True, "GATE3_ENGINE", f"PASSED: PCR={pcr:.2f} within range", {"pcr": pcr})
+        if structure == "bear_call_spread":
+            return GateResult(
+                False,
+                "GATE3_ENGINE",
+                f"PCR={pcr:.2f} > {bear_div_thr} blocks bear_call_spread (bullish sentiment)",
+                {"pcr": pcr},
+            )
+        if structure == "iron_condor":
+            return GateResult(
+                True,
+                "GATE3_ENGINE",
+                f"PASSED: PCR={pcr:.2f} bullish sentiment degrades condor to bull_put_spread",
+                {"pcr": pcr, "structure": "bull_put_spread", "original_structure": "iron_condor"},
+            )
+        return GateResult(
+            True,
+            "GATE3_ENGINE",
+            f"PASSED: PCR={pcr:.2f} bullish sentiment permits bull_put_spread",
+            {"pcr": pcr},
+        )
+
+    if bull_div:
+        if structure == "bull_put_spread":
+            return GateResult(
+                False,
+                "GATE3_ENGINE",
+                f"PCR={pcr:.2f} < {bull_div_thr} blocks bull_put_spread (bearish sentiment)",
+                {"pcr": pcr},
+            )
+        if structure == "iron_condor":
+            return GateResult(
+                True,
+                "GATE3_ENGINE",
+                f"PASSED: PCR={pcr:.2f} bearish sentiment degrades condor to bear_call_spread",
+                {"pcr": pcr, "structure": "bear_call_spread", "original_structure": "iron_condor"},
+            )
+        return GateResult(
+            True,
+            "GATE3_ENGINE",
+            f"PASSED: PCR={pcr:.2f} bearish sentiment permits bear_call_spread",
+            {"pcr": pcr},
+        )
+
+    return GateResult(
+        True, "GATE3_ENGINE", f"PASSED: PCR={pcr:.2f} within balanced range", {"pcr": pcr}
+    )
 
 
 @dataclass(frozen=True)
@@ -194,10 +261,12 @@ class StrikeMap:
 
 
 def gate2_strikes(row: dict, spot: float, wing_strikes: int = 3) -> StrikeMap:
-    """Gate 2: anchor condor boundaries off real BB (multitf daily) if present,
-    else synthesize from bb_width (same fallback ATOM uses), plus VWAP/MaxPain."""
+    """Gate 2: anchor condor short strikes off 20-delta (proton_live.py's
+    delta_strike(), 2026-08-13 Board call -- ~80% single-side / ~60% combined
+    IC POP, theoretical) if present, else real BB (multitf daily), else
+    synthesize from bb_width (same fallback ATOM uses), plus VWAP/MaxPain."""
     atm = round(spot / STRIKE_GAP) * STRIKE_GAP
-    vwap = _f(row.get("vwap")) or spot
+    vwap = _f(row.get("vwap_real")) or _f(row.get("vwap")) or spot
     bb_width = _f(row.get("bb_width"))
 
     if row.get("bb_upper_real") is not None:
@@ -213,7 +282,10 @@ def gate2_strikes(row: dict, spot: float, wing_strikes: int = 3) -> StrikeMap:
     def _nearest(target: float) -> int:
         return round(target / STRIKE_GAP) * STRIKE_GAP
 
-    if bb_upper and bb_lower:
+    if row.get("put_delta_strike") is not None and row.get("call_delta_strike") is not None:
+        put_short = int(row["put_delta_strike"])
+        call_short = int(row["call_delta_strike"])
+    elif bb_upper and bb_lower:
         call_short = _nearest(bb_upper) + STRIKE_GAP
         put_short = _nearest(bb_lower) - STRIKE_GAP
     else:
@@ -252,20 +324,37 @@ def gate2_strikes(row: dict, spot: float, wing_strikes: int = 3) -> StrikeMap:
 
 
 def phase_machine_direction(row: dict, spot: float) -> str:
-    """Phase 1: directional anchor via VWAP vs spot."""
-    vwap = _f(row.get("vwap"))
+    """Phase 1: directional anchor via VWAP vs spot. Prefers row['vwap_real']
+    (real 5d SMA, see proton_live.py._weekly_bb) over the ~3hr rolling
+    buffer vwap -- wrong-timeframe fix, 2026-08-12, ported from
+    orbiter_monthly.py's 2026-08-02 fix for the same bug in NEUTRON+.
+
+    Trend-following mapping (2026-09-02, owner-approved INTENTIONAL_STRATEGY_
+    CHANGE, ported from the same fix in elements/legacy_orbiter.py's copy —
+    see docs/neutron_oop_refactor.md Conflict A / §17). Previously inverted:
+    sold a CALL credit spread on an up-move and a PUT credit spread on a
+    down-move. Spot above VWAP (uptrend) now sells a PUT credit spread;
+    spot below VWAP (downtrend) sells a CALL credit spread; the neutral
+    zone stays a PUT default (this module's own consolidation_trigger/
+    MORPH_ADD path, unlike NEUTRON+'s, was not extended to an immediate
+    iron-condor entry -- out of scope for this port, see the ledger)."""
+    vwap = _f(row.get("vwap_real")) or _f(row.get("vwap"))
     if vwap and spot > vwap * 1.002:
-        return "bear_call_spread"
-    if vwap and spot < vwap * 0.998:
         return "bull_put_spread"
+    if vwap and spot < vwap * 0.998:
+        return "bear_call_spread"
     return "bull_put_spread"
 
 
 def consolidation_trigger(row: dict, structure: str, short_strike: float, spot: float) -> bool:
-    """Phase 2: fire MORPH_ADD when ADX<20, PCR flat, short strike unbreached."""
-    adx = _f(row.get("adx"))
-    if adx is None or adx >= ORBITER_CFG["phase2.adx.max"]:
-        return False
+    """Phase 2: fire MORPH_ADD when PCR flat, short strike unbreached.
+    ADX gate dropped 2026-08-12, ported from orbiter_monthly.py's 2026-08-01
+    fix (same reasoning): this file's `adx` is computed over 1-MINUTE bars
+    (enrichers/lib/buffer.py), a ~14-minute lookback that says nothing about
+    whether the regime holds for the rest of a multi-day hold. Live-verified
+    2026-08-12: on today's real data this fired a MORPH just 5 minutes after
+    a simulated entry, off a single noisy ADX dip below 20, not real
+    consolidation. PCR (live OI snapshot) + the unbreached check remain."""
     pcr = _f(row.get("pcr_total"))
     pcr_ok = True
     if pcr is not None:
@@ -304,13 +393,25 @@ def orbiter_tsl_ratchet(
     as monthly_ic_pilot_orbiter.py, 2026-08-02: reimplemented as a clean
     breakeven ratchet instead — once premium has decayed >= the configured
     threshold from entry, ratchet SL to breakeven, no ATR involved. Never
-    moves the SL up."""
+    moves the SL up.
+
+    2026-08-18: continuous trail added — this used to snap to breakeven
+    ONCE (drop_pct >= threshold) and then freeze there forever, no matter
+    how much further premium decayed. Real incident: NEUTRON+/HYDROGEN+
+    call legs decayed ~60% from entry while their resting SL sat pinned at
+    exact breakeven the whole way down, protecting none of the real
+    unrealized profit that had built up. Once activated, now also trails to
+    `short_current_ltp * (1 + threshold)` — the same configured threshold
+    used to gate activation, reused as the ongoing trail distance rather
+    than inventing a new number — taking whichever of breakeven/trail is
+    tighter. Still monotonic (min() only), still never moves up."""
     if short_entry_ltp <= 0:
         return current_sl
     drop_pct = (short_entry_ltp - short_current_ltp) / short_entry_ltp
     threshold = ORBITER_CFG["tsl.ratchet.premium_drop_pct"] / 100.0
     if drop_pct >= threshold:
-        return min(current_sl, short_entry_ltp)
+        trailing_candidate = short_current_ltp * (1 + threshold)
+        return min(current_sl, short_entry_ltp, trailing_candidate)
     return current_sl
 
 
@@ -343,10 +444,16 @@ def orbiter_tp_check(
     `today >= expiry` EXPIRY check is the multi-day equivalent — caller runs
     this before that check each tick). `elapsed`/`total_duration` are the
     Friday-entry-to-Tuesday-expiry window, not same-day HH:MM."""
-    # P1: Statistical Stretch (VWAP +/- 2.5 sigma)
-    vwap = _f(row.get("vwap"))
+    # P1: Statistical Stretch (VWAP +/- 2.5 sigma). Prefers *_real (5d SMA)
+    # over the intraday buffer values -- without this, bb_width's tiny
+    # intraday scale (~0.001-0.002) produces a stretch band only a few
+    # points wide, firing VWAP_STRETCH within one tick of nearly every
+    # entry regardless of what the position is actually doing. Same bug
+    # NEUTRON+ hit and fixed 2026-08-05 (see monthly_ic_pilot_orbiter.py's
+    # _with_monthly_bb docstring), ported here 2026-08-12.
+    vwap = _f(row.get("vwap_real")) or _f(row.get("vwap"))
     if vwap:
-        bb_width = _f(row.get("bb_width")) or 0.0
+        bb_width = _f(row.get("bb_width_real")) or _f(row.get("bb_width")) or 0.0
         sigma_est = vwap * bb_width / 4 if bb_width else vwap * 0.01
         thr = ORBITER_CFG["tp.vwap_stddev"]
         upper, lower = vwap + thr * sigma_est, vwap - thr * sigma_est

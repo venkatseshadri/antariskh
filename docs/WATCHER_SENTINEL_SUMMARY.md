@@ -197,7 +197,7 @@ DOCUMENTATION
 ═══════════════════════════════════════════════════════════════
 
   Local:     /home/algo_validator/SENTINEL.md, WATCHER.md
-  Shared:    /home/trading_ceo/antariksh/docs/SENTINEL.md, WATCHER.md
-  Systems:   /home/trading_ceo/antariksh/docs/LOG_FILE_REFERENCE.md
-  Loop:      /home/trading_ceo/antariksh/docs/CLAUDE_FEEDBACK_LOOP.md
+  Shared:    /home/trading_ceo/projects/antariksh/docs/SENTINEL.md, WATCHER.md
+  Systems:   /home/trading_ceo/projects/antariksh/docs/LOG_FILE_REFERENCE.md
+  Loop:      /home/trading_ceo/projects/antariksh/docs/CLAUDE_FEEDBACK_LOOP.md
   README:    /tmp/README.md (project overview)

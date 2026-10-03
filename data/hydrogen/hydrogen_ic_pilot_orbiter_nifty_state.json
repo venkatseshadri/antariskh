@@ -1,0 +1,12 @@
+{
+  "instrument": "NIFTY",
+  "entry_date": "2026-09-17",
+  "entry_ts": "2026-09-17T14:48:26.620521",
+  "expiry": "2026-09-29",
+  "structure": "bear_call_spread",
+  "phase": "DIRECTIONAL_ANCHOR",
+  "spot_entry": 23297.75,
+  "lot_size": 65,
+  "put": null,
+  "call": null
+}

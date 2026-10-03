@@ -53,10 +53,10 @@
 
 ```bash
 # 1. Read CLAUDE_MASTER_HANDOFF.md (~15 min)
-cat /home/trading_ceo/antariksh/CLAUDE_MASTER_HANDOFF.md | head -100
+cat /home/trading_ceo/projects/antariksh/CLAUDE_MASTER_HANDOFF.md | head -100
 
 # 2. Understand the 3 blockers (~5 min)
-cat /home/trading_ceo/antariksh/CRITICAL_FIXES_REQUIRED.md | head -50
+cat /home/trading_ceo/projects/antariksh/CRITICAL_FIXES_REQUIRED.md | head -50
 
 # 3. Start implementing BLOCKER #1 (~30 min)
 # See CRITICAL_FIXES_REQUIRED.md BLOCKER #1: Event Calendar
@@ -98,7 +98,7 @@ pytest tests/test_scenarios.py::test_HP_04_gate_skip_event_day -v
 
 ### Run tests:
 ```bash
-cd /home/trading_ceo/antariksh
+cd /home/trading_ceo/projects/antariksh
 export PYTHONPATH=/home/trading_ceo:$PYTHONPATH
 
 # Single test
@@ -142,7 +142,7 @@ git log --oneline | head -5
 ### Claude Reads (When checking in):
 - **File:** `DEEPSEEK_STATUS_LOG.md`
 - **When:** Daily or when pinged
-- **Response:** Issues documented in `/home/trading_ceo/antariksh/CLAUDE_RESPONSE_LOG.md`
+- **Response:** Issues documented in `/home/trading_ceo/projects/antariksh/CLAUDE_RESPONSE_LOG.md`
 
 ### Git Commits (Your voice):
 - **Message format:** `[TAG] {feature}: {status} — {evidence}`
@@ -193,7 +193,7 @@ Before you close the laptop:
 
 ```bash
 # 1. Run full test suite
-cd /home/trading_ceo/antariksh
+cd /home/trading_ceo/projects/antariksh
 pytest tests/test_scenarios.py -v
 
 # Expected:
@@ -250,7 +250,7 @@ You have:
 
 ---
 
-## Document Index (All Available in /home/trading_ceo/antariksh/)
+## Document Index (All Available in /home/trading_ceo/projects/antariksh/)
 
 | File | Purpose | Read Time | When |
 |------|---------|---|---|

@@ -255,7 +255,7 @@ parquet-only research MVP.
 
 ## 3. Verified commands (rerun anytime)
 ```bash
-cd /home/trading_ceo/antariksh
+cd /home/trading_ceo/projects/antariksh
 python3 tests/test_multitf_live.py                      # hermetic live-mode gate (PASS)
 python3 enrichers/multitf_enricher.py --instrument NIFTY --backfill 2026-06-10   # backfill mode
 # after a shadow session:
@@ -966,7 +966,7 @@ as NEUTRAL or as a crash.
 > "antariksh"` → resolves to `/home/antariksh` (one `.parent` too many; module sits at
 > brahmand repo root, docstring assumed the antariksh/brahmand SUBDIR layout). Real
 > run: `MARGIN_DATA_MISSING: broker_limits.json not found` while the file exists at
-> `/home/trading_ceo/antariksh/data/broker_limits.json`. Tests patched the path.
+> `/home/trading_ceo/projects/antariksh/data/broker_limits.json`. Tests patched the path.
 > **T17-B2 (tz bug):** prod `broker_limits.json` timestamp is NAIVE
 > (`2026-06-11T08:30:05.693487`, written by `datetime.now().isoformat()` in
 > antariksh/broker_limits.py:147). Gate computes `datetime.now(IST) - limit_dt` →
@@ -1151,8 +1151,8 @@ WARN demonstrated by backdating the cache and starting feed.
 | Hermetic live-mode gate | `antariksh/tests/test_multitf_live.py` |
 | Shadow units + installer | `antariksh/deploy/multitf-enricher-*.{service,timer}`, `deploy/install_multitf_enricher.sh` |
 | Indicator math source (shared with v4) | `antariksh/data_capture_v4_queue_aggregator.py::_aggregate_bucket` |
-| Capture SQLite (truth store) | `/home/trading_ceo/python-trader/varaha/data/capture_{nifty,sensex}.sqlite` |
-| v4 DuckDBs (to retire, read-only ref) | `/home/trading_ceo/python-trader/varaha/data/market_data_multitf_*.duckdb` |
+| Capture SQLite (truth store) | `/home/trading_ceo/projects/varaha/data/capture_{nifty,sensex}.sqlite` |
+| v4 DuckDBs (to retire, read-only ref) | `/home/trading_ceo/projects/varaha/data/market_data_multitf_*.duckdb` |
 | Reader functions to migrate (T4) | `antariksh/tools/entry_tools.py::query_*` (8 fns; map in plan §7.1) |
 | Outcome-table schema (T5) | plan `DATA_CAPTURE_REFACTOR_PLAN.md` §7.5 |
 | Health alerting (T2 target) | `brahmand/data_health.py` (+ Telegram via `brahmand/notify.py`) |
@@ -1289,7 +1289,7 @@ ls -la ~/antariksh/data/live/*.heartbeat | head -20   # all mtimes within last 2
 python3 -c "
 import sqlite3
 for i in ['nifty','sensex']:
-    c=sqlite3.connect(f'file:/home/trading_ceo/python-trader/varaha/data/capture_{i}.sqlite?mode=ro',uri=True)
+    c=sqlite3.connect(f'file:/home/trading_ceo/projects/varaha/data/capture_{i}.sqlite?mode=ro',uri=True)
     print(i, c.execute(\"select count(*),max(timestamp),sum(case when low<=0 then 1 else 0 end) from market_data where timestamp like '2026-06-12%'\").fetchone())"
 ```
 **Expect:** count ≥ 8 by 09:25, max(timestamp) ≤ 1 min behind clock, low<=0 sum = 0.
@@ -1327,7 +1327,7 @@ higher TFs may be insufficient_history early — that is CORRECT (fail-closed), 
 ```bash
 python3 -c "
 import sqlite3
-c=sqlite3.connect('file:/home/trading_ceo/python-trader/varaha/data/capture_nifty.sqlite?mode=ro',uri=True)
+c=sqlite3.connect('file:/home/trading_ceo/projects/varaha/data/capture_nifty.sqlite?mode=ro',uri=True)
 rows=c.execute(\"select * from decision_trace where timestamp like '2026-06-12%'\").fetchall()
 print(len(rows)); [print(r) for r in rows[:3]]"
 ```
@@ -1376,7 +1376,7 @@ cd ~/brahmand && python3 data_health.py
 ```bash
 python3 -c "
 import sqlite3
-c=sqlite3.connect('file:/home/trading_ceo/python-trader/varaha/data/capture_nifty.sqlite?mode=ro',uri=True)
+c=sqlite3.connect('file:/home/trading_ceo/projects/varaha/data/capture_nifty.sqlite?mode=ro',uri=True)
 print('opts:', c.execute(\"select count(*) from option_prices where timestamp like '2026-06-12%'\").fetchone())
 print(c.execute(\"select max(timestamp), india_vix, atm_strike from market_data_enriched where timestamp like '2026-06-12%'\").fetchone())"
 ```
@@ -1400,7 +1400,7 @@ print(c.execute(\"select max(timestamp), india_vix, atm_strike from market_data_
 ```bash
 python3 -c "
 import sqlite3
-c=sqlite3.connect('file:/home/trading_ceo/python-trader/varaha/data/capture_nifty.sqlite?mode=ro',uri=True)
+c=sqlite3.connect('file:/home/trading_ceo/projects/varaha/data/capture_nifty.sqlite?mode=ro',uri=True)
 print(c.execute(\"select count(*),max(timestamp) from market_data where timestamp like '2026-06-12%'\").fetchone())"
 systemctl is-active feed.service   # after RuntimeMax/close behavior
 ```
@@ -1420,7 +1420,7 @@ tail -20 ~/antariksh/logs/eod_backfill_20260612.log
 python3 -c "
 import sqlite3
 for i in ['nifty','sensex']:
-    c=sqlite3.connect(f'file:/home/trading_ceo/python-trader/varaha/data/capture_{i}.sqlite?mode=ro',uri=True)
+    c=sqlite3.connect(f'file:/home/trading_ceo/projects/varaha/data/capture_{i}.sqlite?mode=ro',uri=True)
     print(i,[r for r in c.execute(\"select timeframe_min,count(*) from market_data_multitf where timestamp like '2026-06-12%' group by timeframe_min\")])"
 ```
 **Expect:** log shows cron-initiated run (~16:00), both exit=0; counts exactly 75/25/13/7/2/1
@@ -1447,7 +1447,7 @@ grep -c "get_option_chain\|get_quotes" ~/antariksh/logs/enricher_*$(date +%Y%m%d
 python3 -c "
 import sqlite3
 for i in ['nifty','sensex']:
-    c=sqlite3.connect(f'file:/home/trading_ceo/python-trader/varaha/data/capture_{i}.sqlite?mode=ro',uri=True)
+    c=sqlite3.connect(f'file:/home/trading_ceo/projects/varaha/data/capture_{i}.sqlite?mode=ro',uri=True)
     print(i, c.execute(\"select count(*), sum(pcr_total is not null), sum(oi_skew is not null) from market_data_enriched where timestamp like '2026-06-12%'\").fetchone())"
 ```
 **Expect:** pcr_total/oi_skew non-null counts > 0 for the FIRST TIME EVER (they are 0 for
@@ -1468,7 +1468,7 @@ parse is broken too; root-cause with the actual get_option_chain response pasted
 ```bash
 python3 -c "
 import sqlite3
-c=sqlite3.connect('file:/home/trading_ceo/python-trader/varaha/data/capture_mcx.sqlite?mode=ro',uri=True)
+c=sqlite3.connect('file:/home/trading_ceo/projects/varaha/data/capture_mcx.sqlite?mode=ro',uri=True)
 print(c.execute(\"select instrument, count(*), max(timestamp) from market_data where timestamp like '2026-06-12%' group by instrument\").fetchall())"
 ```
 **Expect:** all 6 commodities present, max(timestamp) ≤ 2 min behind clock while MCX open

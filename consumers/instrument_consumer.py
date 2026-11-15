@@ -97,23 +97,57 @@ class MinuteBuffer:
 
 
 class BarAggregator:
-    """Rolling OHLCV buckets per timeframe. Lightweight, no external indicators."""
+    """Rolling OHLCV buckets per timeframe. Lightweight, no external indicators.
+
+    Fix (Oct 2026): the previous implementation computed bucket *closure* via
+    `(minute+1) % tf == 0`, which only works correctly for tf that evenly
+    divides 60 (5/15/30/60). For tf > 60 (240 = 4h, 1440 = daily) the special
+    case `minute == 59 and tf > 60` fired every single hour, so what was
+    labeled "1440min/daily" rows were actually hourly rows mislabeled as
+    daily — silently wrong for both MCX and NIFTY/SENSEX (shared class) the
+    whole time this has been running. Replaced with boundary-transition
+    detection: a bucket closes (and is returned) the moment a bar belonging
+    to a *different* bucket arrives, regardless of tf. This is correct for
+    any timeframe including >60min and daily, and naturally handles session
+    gaps (e.g. a daily bucket for NIFTY closes when the next trading day's
+    first bar arrives, not at some fixed within-day minute).
+    """
 
     def __init__(self):
-        self.buckets = {}
+        self.buckets = {}  # (instrument, tf) -> open bucket dict
+
+    @staticmethod
+    def _bucket_key(ts_dt: datetime, tf: int) -> str:
+        if tf >= 1440:
+            # Daily (or coarser): group by calendar date only.
+            return ts_dt.strftime("%Y-%m-%dT00:00:00")
+        if tf > 60:
+            # e.g. 240min (4h): bucket by minutes-since-midnight, floor to tf.
+            minutes_since_midnight = ts_dt.hour * 60 + ts_dt.minute
+            bucket_start = (minutes_since_midnight // tf) * tf
+            bh, bm = divmod(bucket_start, 60)
+            return ts_dt.strftime("%Y-%m-%dT") + f"{bh:02d}:{bm:02d}:00"
+        # tf <= 60 and divides the hour evenly (5/15/30/60): original logic.
+        bucket_minute = (ts_dt.minute // tf) * tf
+        return ts_dt.strftime("%Y-%m-%dT%H:") + f"{bucket_minute:02d}:00"
 
     def process(self, bar: dict, tf: int) -> dict | None:
-        """Returns completed bucket dict or None if bucket still open."""
-        ts = bar["timestamp"]
-        ts_dt = datetime.fromisoformat(ts)
-        bucket_minute = (ts_dt.minute // tf) * tf
-        bucket_key = ts_dt.strftime("%Y-%m-%dT%H:") + f"{bucket_minute:02d}:00"
+        """Returns a COMPLETED bucket dict when a new bucket starts, else None.
+        Note: this means a bucket is emitted one bar *after* it actually
+        closes (when the first bar of the next bucket arrives) — correct and
+        unavoidable without a clock-based flush, and matches how the rest of
+        the pipeline already expects "completed bar" semantics.
+        """
+        ts_dt = datetime.fromisoformat(bar["timestamp"])
+        bucket_key = self._bucket_key(ts_dt, tf)
 
         # Key by instrument too: the MCX consumer feeds 7 contracts through one
         # aggregator — without this they collide into one bucket per timeframe.
-        key = (bar.get("instrument"), tf, bucket_key)
-        if key not in self.buckets:
-            self.buckets[key] = {
+        state_key = (bar.get("instrument"), tf)
+        current = self.buckets.get(state_key)
+
+        if current is None:
+            self.buckets[state_key] = {
                 "timestamp": bucket_key,
                 "instrument": bar.get("instrument"),
                 "timeframe_min": tf,
@@ -125,17 +159,26 @@ class BarAggregator:
             }
             return None
 
-        bucket = self.buckets[key]
-        bucket["high"] = max(bucket["high"], bar["high"])
-        bucket["low"] = min(bucket["low"], bar["low"])
-        bucket["close"] = bar["close"]
-        bucket["volume"] = (bucket.get("volume", 0) or 0) + (bar.get("volume", 0) or 0)
+        if current["timestamp"] == bucket_key:
+            current["high"] = max(current["high"], bar["high"])
+            current["low"] = min(current["low"], bar["low"])
+            current["close"] = bar["close"]
+            current["volume"] = (current.get("volume", 0) or 0) + (bar.get("volume", 0) or 0)
+            return None
 
-        next_minute = ts_dt.minute + 1
-        if next_minute % tf == 0 or (ts_dt.minute == 59 and tf > 60):
-            del self.buckets[key]
-            return bucket
-        return None
+        # New bucket boundary crossed: close the old one, start a new one.
+        completed = current
+        self.buckets[state_key] = {
+            "timestamp": bucket_key,
+            "instrument": bar.get("instrument"),
+            "timeframe_min": tf,
+            "open": bar["open"],
+            "high": bar["high"],
+            "low": bar["low"],
+            "close": bar["close"],
+            "volume": bar.get("volume", 0) or 0,
+        }
+        return completed
 
 
 # ── Main consumer loop ───────────────────────────────────────────────────────

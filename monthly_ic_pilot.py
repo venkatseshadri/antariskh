@@ -629,8 +629,13 @@ def fo_market_is_open(now: datetime | None = None) -> bool:
     root-trigger fix — refuse real order placement before the exchange is
     actually open, so this exact submission window can't recur. 2026-08-05."""
     now = now or datetime.now()
-    if now.weekday() >= 5:
-        return False
+    try:
+        from market_calendar import is_trading_day
+        if not is_trading_day(now.date(), "NSE"):
+            return False
+    except Exception:
+        if now.weekday() >= 5:
+            return False
     t = now.hour * 100 + now.minute
     return 915 <= t <= 1530
 

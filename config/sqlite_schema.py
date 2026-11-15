@@ -266,6 +266,10 @@ def init_enriched_schema(conn: sqlite3.Connection):
         ("cpr_bc", "REAL"),
         ("cpr_width", "REAL"),
         ("cpr_width_pct", "REAL"),
+        # Real traded volume (borrowed from the paired futures feed -- spot
+        # indices always report volume=0). It was computed for VWAP and then
+        # discarded, which made any volume-based entry filter unbacktestable.
+        ("volume", "REAL"),
     ):
         if col not in existing:
             conn.execute(f"ALTER TABLE market_data_enriched ADD COLUMN {col} {col_type}")
@@ -287,6 +291,7 @@ def init_option_prices_schema(conn: sqlite3.Connection):
                 ltp         REAL,
                 oi          REAL,
                 volume      REAL,
+                expiry TEXT,
                 timestamp   TEXT NOT NULL,
                 PRIMARY KEY (tsym, timestamp)
             )
@@ -302,6 +307,12 @@ def init_option_prices_schema(conn: sqlite3.Connection):
     for col in ("oi", "volume"):
         if col not in existing_cols:
             conn.execute(f"ALTER TABLE option_prices ADD COLUMN {col} REAL")
+    # Expiry is NOT implied by strike: weekly and monthly contracts share the
+    # same strike (214k+ rows where (timestamp,strike,option_type) maps to more
+    # than one tsym). Without this column every strike-keyed research query
+    # silently blends expiries. Derivable from tsym; stored for join safety.
+    if "expiry" not in existing_cols:
+        conn.execute("ALTER TABLE option_prices ADD COLUMN expiry TEXT")
 
     pk_cols = conn.execute("PRAGMA table_info(option_prices)").fetchall()
     pk_names = [row[1] for row in pk_cols if row[5] > 0]

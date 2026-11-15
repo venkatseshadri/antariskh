@@ -149,6 +149,7 @@ ENRICHED_COLUMNS = [
     "rsi",
     "india_vix",
     "vwap",
+    "volume",
     "bb_pct_b",
     "bb_width",
     "ema20_slope",
@@ -243,8 +244,19 @@ class BrokerSession:
 
     def _connect(self):
         try:
+            # Fix (Oct 2026): this pointed at python-trader/varaha, which does
+            # not exist (confirmed - no varaha_auth.py anywhere under
+            # python-trader; python-trader/Varaha/modules/auth.py is a
+            # DIFFERENT, differently-structured module). The real, current
+            # varaha_auth.py lives at the top-level projects/varaha/ directory.
+            # This silently broke broker connectivity for the enricher on
+            # EVERY trading day since at least 2026-09-29 (confirmed via
+            # logs: "Broker unavailable (No module named 'varaha_auth')"
+            # every single day), which meant india_vix/pcr_total/option greeks
+            # have been NULL in market_data_enriched for a full month without
+            # anyone noticing - found while verifying Jeeves's live data path.
+            sys.path.insert(0, str(PROJECT_ROOT.parent / "varaha"))
             sys.path.insert(0, str(PROJECT_ROOT.parent / "python-trader"))
-            sys.path.insert(0, str(PROJECT_ROOT.parent / "python-trader" / "varaha"))
             sys.path.insert(0, "/usr/local/lib/python3.12/dist-packages")
             from varaha_auth import VarahaConnect
 
@@ -534,7 +546,7 @@ class Enricher:
                 log.debug(f"Broker enrichment error: {e}")
 
         atr_val = indicators.get("atr") or 100
-        pivot_levels = self._get_pivot_levels()
+        pivot_levels = self._get_pivot_levels(bar.get("timestamp"))
         if pivot_levels and spot:
             clusters = compute_pivot_clusters(pivot_levels, spot, atr_val)
 
@@ -566,6 +578,7 @@ class Enricher:
             "rsi": indicators.get("rsi"),
             "india_vix": india_vix,
             "vwap": indicators.get("vwap"),
+            "volume": bar.get("volume"),
             "bb_pct_b": indicators.get("bb_pct_b"),
             "bb_width": indicators.get("bb_width"),
             "ema20_slope": indicators.get("ema20_slope"),
@@ -718,12 +731,16 @@ class Enricher:
         ).fetchall()
         return [r[0] for r in rows] if rows else []
 
-    def _get_pivot_levels(self) -> List[float]:
+    def _get_pivot_levels(self, as_of: str) -> List[float]:
+        # Before writing the current bar, live chronological insertion only sees
+        # older rows. Preserve that contract during replay against a populated DB.
+        if not as_of:
+            return []
         rows = self.conn.execute(
             """SELECT pivot_pp, pivot_r1, pivot_s1 FROM market_data_enriched
-               WHERE instrument = ? AND pivot_pp IS NOT NULL
+               WHERE instrument = ? AND pivot_pp IS NOT NULL AND timestamp < ?
                ORDER BY timestamp DESC LIMIT 1440""",
-            (self.instrument,),
+            (self.instrument, as_of),
         ).fetchall()
         levels = []
         for r in rows:
@@ -760,6 +777,77 @@ def _init_ema_hook():
         return None
 
 
+# Fix (Oct 2026): run_live("MCX") used to feed all 7 commodities' bars through
+# ONE shared Enricher instance keyed by self.instrument="MCX". Since every
+# per-bar state field (open_price, intraday_high/low, prev_day_data, which
+# directly feeds pivot_pp/prev_day_high/prev_day_low) lives on that single
+# instance, each commodity's bars silently overwrote each other's state -
+# confirmed via market_data_enriched showing IDENTICAL open_price/intraday_high
+# across Gold/Crude/Silver/NatGas rows (e.g. open_price=14180.0, a Gold-range
+# price, appearing on CRUDEOILM rows too). Also, the prev-day lookup query
+# itself used self.instrument == "MCX" against market_data WHERE
+# instrument='MCX', which is a separate dead/stale bucket (frozen between
+# 2026-05-28 and 2026-06-01) never written by feed.py's real per-commodity
+# write path - hence the nonsensical constant pivot_pp=90993.9 /
+# prev_day_high=272388.0 shared across ALL instruments. Fix: maintain one
+# Enricher PER ACTUAL COMMODITY (keyed by bar["instrument"], e.g.
+# "CRUDEOILM", "GOLD"), each with its own isolated state and its own correct
+# prev-day lookup against that commodity's real market_data rows.
+MCX_SUB_INSTRUMENTS = [
+    "GOLD", "SILVERMIC", "CRUDEOILM", "NATGASMINI", "ZINCMINI", "LEADMINI", "ALUMINI",
+]
+
+
+class _MCXDispatcher:
+    """Routes each MCX bar to the per-commodity Enricher matching bar['instrument'],
+    instead of one shared Enricher whose state bled across commodities."""
+
+    def __init__(self, enrichers_by_sub):
+        self._table = enrichers_by_sub
+
+    def enrich_bar(self, bar):
+        sub = bar.get("instrument")
+        target = self._table.get(sub)
+        if target is None:
+            return None
+        return target.enrich_bar(bar)
+
+    def write_enriched(self, row):
+        sub = row.get("instrument")
+        target = self._table.get(sub)
+        if target is not None:
+            target.write_enriched(row)
+
+    def flush_enriched_batch(self):
+        for e in self._table.values():
+            if e._write_buffer:
+                e.flush_enriched_batch()
+
+    @property
+    def _write_buffer(self):
+        # Used only for len() checks in run_live's flush trigger; aggregate
+        # across all sub-enrichers so batched flush timing still works.
+        total = []
+        for e in self._table.values():
+            total.extend(e._write_buffer)
+        return total
+
+    @property
+    def _flush_batch_size(self):
+        first = next(iter(self._table.values()), None)
+        return first._flush_batch_size if first else 50
+
+    @property
+    def _last_flush(self):
+        first = next(iter(self._table.values()), None)
+        return first._last_flush if first else time.time()
+
+    @property
+    def _flush_interval(self):
+        first = next(iter(self._table.values()), None)
+        return first._flush_interval if first else 5.0
+
+
 def run_live(instrument: str):
     conn = open_capture_db(instrument, autocommit=True)
     init_enriched_schema(conn)
@@ -767,7 +855,14 @@ def run_live(instrument: str):
     _reconcile_enriched_schema(conn, ENRICHED_COLUMNS)
 
     broker = BrokerSession(instrument)
-    enricher = Enricher(instrument, conn, broker)
+
+    if instrument == "MCX":
+        enrichers_by_sub = {
+            sub: Enricher(sub, conn, broker) for sub in MCX_SUB_INSTRUMENTS
+        }
+        enricher = _MCXDispatcher(enrichers_by_sub)
+    else:
+        enricher = Enricher(instrument, conn, broker)
 
     ema_hook = _init_ema_hook()
     if ema_hook:
@@ -898,37 +993,48 @@ def run_backfill(instrument: str, date_from: str, date_to: str):
     init_option_prices_schema(conn)
     _reconcile_enriched_schema(conn, ENRICHED_COLUMNS)
 
-    enricher = Enricher(instrument, conn, broker=None)
+    # Same cross-contamination fix as run_live (see comment above it): for
+    # MCX, backfill per actual commodity with its own isolated Enricher and
+    # its own correct market_data rows, instead of one shared "MCX" enricher
+    # querying the stale/dead instrument='MCX' bucket.
+    query_instruments = MCX_SUB_INSTRUMENTS if instrument == "MCX" else [instrument]
+    enrichers_by_sub = {sub: Enricher(sub, conn, broker=None) for sub in query_instruments}
 
-    rows = conn.execute(
-        """SELECT timestamp, instrument, open, high, low, close, volume
-           FROM market_data
-           WHERE instrument = ? AND timestamp >= ? AND timestamp < ?
-           ORDER BY timestamp""",
-        (instrument, date_from, date_to + "T99"),
-    ).fetchall()
+    total_count = 0
+    for sub in query_instruments:
+        enricher = enrichers_by_sub[sub]
+        rows = conn.execute(
+            """SELECT timestamp, instrument, open, high, low, close, volume
+               FROM market_data
+               WHERE instrument = ? AND timestamp >= ? AND timestamp < ?
+               ORDER BY timestamp""",
+            (sub, date_from, date_to + "T99"),
+        ).fetchall()
 
-    log.info(f"Backfill: {len(rows)} bars from {date_from} to {date_to}")
-    count = 0
-    for row in rows:
-        bar = {
-            "timestamp": row[0],
-            "instrument": row[1],
-            "open": row[2],
-            "high": row[3],
-            "low": row[4],
-            "close": row[5],
-            "volume": row[6],
-        }
-        enriched = enricher.enrich_bar(bar)
-        if enriched:
-            enricher.write_enriched(enriched)
-            count += 1
-            if count % 100 == 0:
-                log.info(f"Backfill progress: {count}/{len(rows)}")
+        log.info(f"Backfill [{sub}]: {len(rows)} bars from {date_from} to {date_to}")
+        count = 0
+        for row in rows:
+            bar = {
+                "timestamp": row[0],
+                "instrument": row[1],
+                "open": row[2],
+                "high": row[3],
+                "low": row[4],
+                "close": row[5],
+                "volume": row[6],
+            }
+            enriched = enricher.enrich_bar(bar)
+            if enriched:
+                enricher.write_enriched(enriched)
+                count += 1
+                if count % 100 == 0:
+                    log.info(f"Backfill progress [{sub}]: {count}/{len(rows)}")
 
-    enricher.flush_enriched_batch()
-    log.info(f"Backfill complete — {count} bars enriched")
+        enricher.flush_enriched_batch()
+        log.info(f"Backfill [{sub}] complete — {count} bars enriched")
+        total_count += count
+
+    log.info(f"Backfill complete — {total_count} total bars enriched across {query_instruments}")
     conn.close()
 
 

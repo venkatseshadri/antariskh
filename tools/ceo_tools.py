@@ -295,6 +295,17 @@ MARKET_HOURS = {
 }
 
 
+def _is_trading_day(now: datetime) -> bool:
+    """Holiday-aware replacement for `now.weekday() < 5`. Fails open to
+    weekday-only if the shared calendar is unreadable."""
+    try:
+        from market_calendar import is_trading_day
+
+        return is_trading_day(now.date(), "NSE")
+    except Exception:
+        return now.weekday() < 5
+
+
 def market_research() -> Dict:
     """Scan external environment: VIX, events, market hours, FII/DII.
 
@@ -305,7 +316,7 @@ def market_research() -> Dict:
     hour = now.hour
 
     # Market status
-    market_open = 9 <= hour < 16 and now.weekday() < 5
+    market_open = 9 <= hour < 16 and _is_trading_day(now)
     nifty_expiry_week = now.weekday() == 3  # Thursday
 
     # Upcoming events (next 30 days)

@@ -1,5 +1,9 @@
 # SESSION CONTEXT — Updated 2026-09-14 00:28
 
+## 2026-11-10 scoped readiness fix
+
+`enrichers/instrument_enricher.py`: pass current bar timestamp into `_get_pivot_levels` and require stored pivot rows strictly earlier than it. Preserves original 1,440-row pool/duplicate weighting and chronological live behavior; prevents future/same-bar rows entering historical replay. Fake SQLite method tests live in Jarvis `test_enrichment_evidence.py`; no service or source-data writes. Current task prohibits network/commit/push, so automatic publication is deferred. Next: parent performs quote/freshness audit and full offline integration/readiness review.
+
 Project: Antariksh — CrewAI options trading desk (NIFTY Iron Butterfly)
 Branch: `feat/ouroboros-lld-gap` | Live data: VIX=12.25, NIFTY=23435.1, Regime=SIDEWAYS
 

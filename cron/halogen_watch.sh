@@ -68,6 +68,14 @@ if [ -f "$RALPH_ENV_FILE" ]; then set -a; . "$RALPH_ENV_FILE"; set +a; fi
 
 _notify() {
     local msg="$1"
+    # MUTED_BY_CEO 2026-10-28: Telegram notifications scoped to Jarvis/Jeeves
+    # only. halogen_watch still runs and still LOGS everything to $LOG as
+    # before - just no longer pings Telegram. Flip back on by restoring the
+    # python3 block below if needed.
+    log "[muted-telegram] $msg"
+}
+_notify_DISABLED_ORIGINAL() {
+    local msg="$1"
     /usr/bin/python3 -c "
 import sys; sys.path.insert(0,'/home/trading_ceo/projects/brahmand')
 from notify import send_telegram

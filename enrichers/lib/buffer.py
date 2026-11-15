@@ -18,9 +18,26 @@ class IndicatorBuffer:
         self._cum_vol = 0.0
         self._cum_vp = 0.0
         self.max_gap_minutes = max_gap_minutes
+        self._vwap_session_date = None  # YYYY-MM-DD of the current VWAP accumulation window
 
     def append(self, o: float, h: float, l: float, c: float, v: float = 0, ts: str = None):
         self.buf.append({"open": o, "high": h, "low": l, "close": c, "volume": v, "ts": ts})
+
+        # Fix (Oct 2026): VWAP is defined as a SAME-DAY volume-weighted average,
+        # but _cum_vol/_cum_vp previously accumulated for the ENTIRE lifetime of
+        # this buffer instance with no reset - across a multi-month backfill (or
+        # a long-running live process spanning many days) this produces a VWAP
+        # that drifts further from reality every day, confirmed via MCX backfill
+        # showing VWAP ranging 10,604 to 130,360 for an instrument (Gold) whose
+        # actual price stayed within ~13,000-15,000 the whole period. Reset the
+        # cumulative sums whenever the bar's date changes from the previous bar.
+        if ts:
+            bar_date = ts[:10]  # 'YYYY-MM-DDTHH:MM:SS' -> 'YYYY-MM-DD'
+            if self._vwap_session_date is not None and bar_date != self._vwap_session_date:
+                self._cum_vol = 0.0
+                self._cum_vp = 0.0
+            self._vwap_session_date = bar_date
+
         self._cum_vol += v
         self._cum_vp += c * v
 

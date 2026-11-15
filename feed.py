@@ -49,6 +49,7 @@ from api_helper import NorenApiPy
 
 sys.path.insert(0, str(PROJECT_ROOT))
 from config.sqlite_schema import open_capture_db, init_order_updates_schema, get_sqlite_capture_path
+from consumers.instrument_consumer import BarAggregator as _MultiTFBarAggregator
 
 CRED_FILE = SHOONYA_DIR / "cred.yml"
 INSTRUMENTS_FILE = PROJECT_ROOT / "config" / "instruments.yaml"
@@ -59,7 +60,25 @@ LIVE_DIR.mkdir(parents=True, exist_ok=True)
 _1min_logs: dict = {}  # instrument → file handle
 _1min_logs_day: str = ""  # rotate at midnight
 
-# ── ZMQ IPC for FALCON ───────────────────────────────────────────────────────
+# ── ZMQ IPC for FALCON ───────────────────────────────────────────────────────────
+# BUG FIX (Oct 30, found while verifying a new equity-watchlist feature):
+# a ZMQ PUB socket bound to a Unix IPC path leaves the socket FILE on disk
+# after the process exits/restarts - a plain file, not auto-cleaned by the
+# OS like a TCP port is. The next process's bind() then fails with
+# "Address already in use" even though the OLD process is completely gone,
+# silently disabling ALL tick publishing (pub_ticks=None) on every restart
+# since this was introduced - confirmed in logs going back to Oct 7.
+# Fix: remove any stale socket file for OUR OWN ipc:// paths before
+# binding (safe - these are PUB sockets we exclusively own/create; if a
+# genuinely different live process held them, bind() would still legitimately
+# fail after the stale file is gone, which is the correct behavior anyway).
+for _ipc_path in ("/tmp/falcon_ticks.ipc", "/tmp/falcon_orders.ipc"):
+    try:
+        if os.path.exists(_ipc_path):
+            os.remove(_ipc_path)
+    except Exception as _e:
+        log.warning(f"Could not remove stale ZMQ IPC socket file {_ipc_path}: {_e}")
+
 try:
     _zmq_ctx = zmq.Context()
     pub_ticks = _zmq_ctx.socket(zmq.PUB)
@@ -78,6 +97,106 @@ def load_instruments() -> dict:
         return yaml.safe_load(f)
 
 
+EQUITY_UNIVERSE = [
+    "HDFCBANK",
+    "ICICIBANK",
+    "SBIN",
+    "AXISBANK",
+    "KOTAKBANK",
+    "INDUSINDBK",
+    "BANKBARODA",
+    "PNB",
+    "FEDERALBNK",
+    "AUBANK",
+    "BAJFINANCE",
+    "BAJAJFINSV",
+    "SHRIRAMFIN",
+    "CHOLAFIN",
+    "HDFCLIFE",
+    "SBILIFE",
+    "INFY",
+    "TCS",
+    "HCLTECH",
+    "WIPRO",
+    "TECHM",
+    "LTIM",
+    "RELIANCE",
+    "ONGC",
+    "BPCL",
+    "IOC",
+    "COALINDIA",
+    "NTPC",
+    "POWERGRID",
+    "TATAPOWER",
+    "TATASTEEL",
+    "JSWSTEEL",
+    "HINDALCO",
+    "VEDL",
+    "SAIL",
+    "MARUTI",
+    "MM",
+    "M&M",
+    "TATAMOTORS",
+    "TMPV",
+    "BAJAJ-AUTO",
+    "EICHERMOT",
+    "HEROMOTOCO",
+    "SUNPHARMA",
+    "DRREDDY",
+    "CIPLA",
+    "DIVISLAB",
+    "APOLLOHOSP",
+    "HINDUNILVR",
+    "ITC",
+    "NESTLEIND",
+    "BRITANNIA",
+    "TATACONSUM",
+    "LT",
+    "ADANIENT",
+    "ADANIPORTS",
+    "ULTRACEMCO",
+    "GRASIM",
+    "BHARTIARTL",
+    "TITAN",
+    "ASIANPAINT",
+    "TRENT",
+    "BEL",
+    "HAL",
+]
+
+EQUITY_MASTER_ALIASES = {"TATAMOTORS": "TMPV", "LTIM": "LTM", "MM": "M&M"}
+
+
+def resolve_equity_watchlist() -> list:
+    """Resolve the Kronos spot universe to NSE EQ tokens from the broker master.
+    Downloads the NSE master if missing. Never raises; returns [] on failure."""
+    try:
+        import csv
+        from config.token_resolver import _download_master
+
+        path = _download_master("NSE")
+        with open(path) as f:
+            rows = list(csv.DictReader(f))
+        by_symbol = {r["Symbol"].strip(): r for r in rows if r.get("Instrument") == "EQ"}
+        out = []
+        seen = set()
+        for name in EQUITY_UNIVERSE:
+            row = by_symbol.get(EQUITY_MASTER_ALIASES.get(name, name))
+            if not row:
+                continue
+            tok = str(row["Token"])
+            if tok in seen:
+                continue
+            seen.add(tok)
+            out.append({"name": name, "exchange": "NSE", "token": tok})
+        return out
+    except Exception as e:
+        log.warning(
+            f"resolve_equity_watchlist failed ({e}) - no equity watchlist (non-fatal, additive only)"
+        )
+        return []
+
+
 def load_creds() -> dict:
     with open(CRED_FILE) as f:
         return yaml.safe_load(f)
@@ -92,19 +211,38 @@ def is_within_window(open_time: str, close_time: str) -> bool:
 
 
 def normalize(msg: dict, instrument: str) -> dict:
+    # DATA-LEAK BUG FIX (Oct 28): In Shoonya WebSockets, 'o', 'h', 'l' represent
+    # the entire TRADING DAY'S cumulative open, high, and low - NOT the tick's
+    # price. If 'h' and 'l' are mapped to tick open/high/low, the newly-initialized
+    # 1-min (and rolled 15-min) candle immediately inherits the day's extremes.
+    # A single tick's OHLC must strictly be the tick's traded price (lp).
+    lp = float(msg.get("lp", 0) or 0)
     return {
         "timestamp": datetime.now(IST).isoformat(),
         "instrument": instrument,
-        "open": float(msg.get("o", 0) or 0),
-        "high": float(msg.get("h", 0) or 0),
-        "low": float(msg.get("l", 0) or 0),
-        "close": float(msg.get("lp", 0) or 0),  # websocket sends LTP as 'lp'
-        "volume": float(msg.get("v", 0) or 0),
-        "ltp": float(msg.get("lp", 0) or 0),
+        "open": lp,
+        "high": lp,
+        "low": lp,
+        "close": lp,  # websocket sends LTP as 'lp'
+        # VOLUME BUG FIX (2026-11-09): 'v' is NorenApi's running CUMULATIVE DAY volume,
+        # same field group as 'o'/'h'/'l' (already proven day-cumulative by the fix above) -
+        # not a per-tick delta. Per the official touchline docs, a 'tf' update only includes
+        # fields that changed, so a tick with no volume movement can omit 'v' entirely.
+        # Pass the raw value through (None if absent) and let bucket_minute() carry it
+        # forward + diff it into real per-minute volume, instead of defaulting a missing
+        # field to 0 and then summing a cumulative number across ticks (which both
+        # understates on gaps and wildly overstates by re-adding the day total repeatedly).
+        "cum_volume": msg.get("v"),
+        "ltp": lp,
+        "day_open": float(msg.get("o", 0) or 0),
+        "day_high": float(msg.get("h", 0) or 0),
+        "day_low": float(msg.get("l", 0) or 0),
     }
 
 
 _minute_bars = {}  # instrument → in-progress 1-min OHLCV bar
+_last_cum_vol = {}  # instrument → last known cumulative day volume (carried across tick gaps)
+_bar_start_cum_vol = {}  # instrument → cumulative day volume at the start of the in-progress bar
 
 
 def bucket_minute(instrument: str, tick: dict) -> dict | None:
@@ -121,23 +259,32 @@ def bucket_minute(instrument: str, tick: dict) -> dict | None:
     # carries no OHLC observation. (Caught by PORCUPINE 2026-06-05.)
     if ltp <= 0:
         return None
+    # Resolve this tick's cumulative day volume, carrying the last known value forward
+    # when this specific 'tf' update omitted 'v' (see normalize()).
+    cum = tick.get("cum_volume")
+    if cum is None:
+        cum = _last_cum_vol.get(instrument, 0.0)
+    else:
+        cum = float(cum)
+        _last_cum_vol[instrument] = cum
     cur = _minute_bars.get(instrument)
     if cur is not None and minute == cur["timestamp"][:16]:
         cur["high"] = max(cur["high"], ltp)
         cur["low"] = min(cur["low"], ltp)
         cur["close"] = ltp
-        cur["volume"] = (cur.get("volume", 0) or 0) + (tick.get("volume", 0) or 0)
+        cur["volume"] = max(0.0, cum - _bar_start_cum_vol.get(instrument, cum))
         cur["ltp"] = ltp
         return None
     completed = cur  # None on first tick; previous bar on minute rollover
+    _bar_start_cum_vol[instrument] = cum  # the new bar counts volume from here
     _minute_bars[instrument] = {
         "timestamp": minute + ":00",
         "instrument": instrument,
-        "open": tick.get("open", ltp) or ltp,
-        "high": tick.get("high", ltp) or ltp,
-        "low": tick.get("low", ltp) or ltp,
+        "open": ltp,
+        "high": ltp,
+        "low": ltp,
         "close": ltp,
-        "volume": tick.get("volume", 0) or 0,
+        "volume": 0.0,
         "ltp": ltp,
     }
     return completed
@@ -307,6 +454,16 @@ def _write_order_update(msg: dict):
     as _write_1min_sqlite/_persist_bar_and_options)."""
     try:
         db = _get_orders_db()
+        # BUG FIX (Oct 28, found via a broken postmortem): this used to
+        # store msg["prc"] - the REQUESTED order price (often "0.00" for
+        # MKT orders, since market orders don't carry a limit price) - not
+        # the actual execution price. On a COMPLETE/Fill event, the broker's
+        # real fill price is in "avgprc" (the running average fill price for
+        # this order) or "flprc" (this specific partial-fill's price).
+        # Confirmed live: a real Rs14,470.23 fill was being recorded as
+        # prc=0.00, making every postmortem/P&L reconstruction built on this
+        # table silently wrong for any MKT order. Prefer avgprc > flprc > prc.
+        actual_fill_price = msg.get("avgprc") or msg.get("flprc") or msg.get("prc")
         db.execute(
             "INSERT OR REPLACE INTO order_updates "
             "(norenordno, uid, actid, exch, tsym, trantype, qty, prc, status, "
@@ -319,7 +476,7 @@ def _write_order_update(msg: dict):
                 msg.get("tsym"),
                 msg.get("trantype"),
                 int(msg["qty"]) if msg.get("qty") else None,
-                float(msg["prc"]) if msg.get("prc") else None,
+                float(actual_fill_price) if actual_fill_price else None,
                 msg.get("status"),
                 msg.get("reporttype"),
                 json.dumps(msg),
@@ -730,8 +887,9 @@ def _persist_bar_and_options(completed: dict):
                 try:
                     db.execute(
                         """INSERT OR IGNORE INTO option_prices
-                           (tsym, strike, option_type, ltp, oi, volume, timestamp)
-                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                           (tsym, strike, option_type, ltp, oi, volume, timestamp,
+                            expiry)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                         (
                             opt["tsym"],
                             opt["strike"],
@@ -740,6 +898,7 @@ def _persist_bar_and_options(completed: dict):
                             opt.get("oi"),
                             opt.get("volume"),
                             bar_ts,
+                            opt.get("expiry_date"),
                         ),
                     )
                 except Exception:
@@ -762,6 +921,19 @@ def _persist_bar_and_options(completed: dict):
             db.rollback()
         except Exception:
             pass
+
+
+# Fix (Oct 2026): market_data_multitf for MCX had been silently frozen since
+# 2026-06-11 — the old Redis-queue consumer (instrument_consumer.py) was the
+# only writer of that table, but feed.py's direct _write_1min_sqlite path
+# became the real/active bar writer for MCX and never fed multitf. Reusing
+# the SAME BarAggregator class the NIFTY/SENSEX consumer uses keeps the
+# aggregation math identical (bucket boundaries, OHLCV rollup) so downstream
+# consumers (level_engine, indicators) see consistent multitf rows across
+# instruments. One aggregator instance per process, keyed by (instrument, tf,
+# bucket) internally, so all MCX contracts share it safely.
+_MCX_MULTITF_TIMEFRAMES = [5, 15, 30, 60, 240, 1440]
+_mcx_multitf_aggregator = _MultiTFBarAggregator()
 
 
 def _write_1min_sqlite(bar: dict):
@@ -787,6 +959,28 @@ def _write_1min_sqlite(bar: dict):
                 contract_tsym,
             ),
         )
+
+        # Multi-TF bucket aggregation (parity fix - see comment above).
+        for tf in _MCX_MULTITF_TIMEFRAMES:
+            bucket = _mcx_multitf_aggregator.process(bar, tf)
+            if bucket is None:
+                continue
+            db.execute(
+                """INSERT OR REPLACE INTO market_data_multitf
+                   (timestamp, instrument, timeframe_min, open, high, low, close, volume)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    bucket["timestamp"],
+                    bucket.get("instrument", bar["instrument"]),
+                    tf,
+                    bucket["open"],
+                    bucket["high"],
+                    bucket["low"],
+                    bucket["close"],
+                    bucket.get("volume", 0),
+                ),
+            )
+
         db.commit()
     except Exception as e:
         log.warning(f"SQLite write failed for {bar['instrument']}: {e}")
@@ -796,7 +990,7 @@ def _write_1min_sqlite(bar: dict):
 # ATM Tracking + Option Feed (NIFTY + SENSEX)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-OPTION_ATM_RANGE = 5  # ±5 strikes from ATM (11 strikes × CE/PE = 22 tokens)
+OPTION_ATM_RANGE = 10  # ±10 strikes from ATM (21 strikes × CE/PE = 42 tokens)
 
 INSTRUMENT_GAP = {"NIFTY": 50, "SENSEX": 100}
 
@@ -990,10 +1184,31 @@ def main():
     config = load_instruments()
     creds = load_creds()
     subscriptions = build_subscriptions(config)
+    equity_subs = []
+    try:
+        equity_subs = resolve_equity_watchlist()
+        for eq in equity_subs:
+            subscriptions.append(
+                {
+                    "name": eq["name"],
+                    "exchange": eq["exchange"],
+                    "token": str(eq["token"]),
+                    "feed_type": "t",
+                    "market_open": "09:15",
+                    "market_close": "15:30",
+                }
+            )
+    except Exception as e:
+        log.warning(f"Equity watchlist wiring failed (non-fatal, main feed unaffected): {e}")
     token_map = build_token_map(subscriptions)
     active_instruments = [s["name"] for s in subscriptions]
 
     log.info(f"Instruments: {', '.join(active_instruments)}")
+    if equity_subs:
+        log.info(
+            f"Equity watchlist active ({len(equity_subs)} symbols, touchline, additive): "
+            f"{[e['name'] for e in equity_subs]}"
+        )
     log.info(f"Live log: {LIVE_DIR}")
 
     # ── Shoonya session ───────────────────────────────────────────────────
@@ -1024,7 +1239,15 @@ def main():
             api.subscribe(sub_str, feed_type=cfg["feed_type"])
             log.info(f"  subscribed: {cfg['name']} {sub_str}")
             subscribed.add(cfg["name"])
-        log.info("Option feed: waiting for first index ticks to resolve ATM...")
+
+        # Re-subscribe all active option tokens across reconnects
+        for inst, state in _option_state.items():
+            for opt in state.get("token_map", {}).values():
+                api.subscribe(f"{opt['exchange']}|{opt['token']}", feed_type="d")
+        if _option_state:
+            log.info(f"Re-subscribed options for: {list(_option_state.keys())}")
+        else:
+            log.info("Option feed: waiting for first index ticks to resolve ATM...")
 
     def on_tick(msg):
         # ── FALCON Tick IPC Stream ──────────────────────────────────────────

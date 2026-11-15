@@ -42,3 +42,8 @@ data/export/
 *.db
 __pycache__/
 *.parquet
+
+# Runtime heartbeats / live state snapshots (not source)
+data/live/
+data/archive/
+*.bak_*

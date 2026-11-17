@@ -300,6 +300,9 @@ def init_option_prices_schema(conn: sqlite3.Connection):
             CREATE INDEX IF NOT EXISTS idx_option_prices_strike
             ON option_prices(strike, option_type)
         """)
+        # Latest-snapshot reads order across all symbols, so the symbol-first
+        # primary key cannot avoid a full-table scan and sort.
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_option_prices_timestamp ON option_prices(timestamp DESC)")
         conn.commit()
         return
 
@@ -341,6 +344,7 @@ def init_option_prices_schema(conn: sqlite3.Connection):
             ON option_prices(strike, option_type)
         """)
         conn.commit()
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_option_prices_timestamp ON option_prices(timestamp DESC)")
     conn.commit()
 
 

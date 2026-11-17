@@ -1,11 +1,7 @@
-# SESSION CONTEXT — Updated 2026-09-14 00:28
-
-## 2026-11-10 scoped readiness fix
-
-`enrichers/instrument_enricher.py`: pass current bar timestamp into `_get_pivot_levels` and require stored pivot rows strictly earlier than it. Preserves original 1,440-row pool/duplicate weighting and chronological live behavior; prevents future/same-bar rows entering historical replay. Fake SQLite method tests live in Jarvis `test_enrichment_evidence.py`; no service or source-data writes. Current task prohibits network/commit/push, so automatic publication is deferred. Next: parent performs quote/freshness audit and full offline integration/readiness review.
+# SESSION CONTEXT — Updated 2026-11-17 10:00
 
 Project: Antariksh — CrewAI options trading desk (NIFTY Iron Butterfly)
-Branch: `feat/ouroboros-lld-gap` | Live data: VIX=12.25, NIFTY=23435.1, Regime=SIDEWAYS
+Branch: `feat/ouroboros-lld-gap` | Live data: VIX=15.01, NIFTY=25338.35, Regime=SIDEWAYS
 
 ## Locations
 ```
@@ -16,17 +12,14 @@ Branch: `feat/ouroboros-lld-gap` | Live data: VIX=12.25, NIFTY=23435.1, Regime=S
 GitHub: `github.com/venkatseshadri/antariskh`
 
 ## Last Built
-Split tools/pa_tools.py into backward-compatible tools/pa submodules and commit verified refactor
+Repaired NIFTY/SENSEX enricher heartbeat ownership and added latest-option timestamp index; monitoring recovery
 
 ## Priority Queue
-Select and refactor the next smaller logical monolith while preserving behavior
+Verify fresh NIFTY/SENSEX enrichment, VWAP and Jarvis consumers; retain Jarvis P0 queue
 
 ## What's Where (read on demand)
   `trading_desk.py` (231 lines)
   `tests/test_integration_end_to_end.py` (263 lines)
-  `ARCHITECTURE.md` (698 lines)
-  `GAPS_AND_ROADMAP.md` (209 lines)
-  `TRADING_DESK_VALIDATION.md` (443 lines)
   `crews/ta_crew.py` (428 lines)
   `crews/pm_crew.py` (170 lines)
   `tools/risk_tools.py` (606 lines)
@@ -44,9 +37,15 @@ python3 -c "import os; os.environ.pop('ANTARIKSH_MOCK_MODE',''); from trading_de
 
 ## Recent Commits
 ```
-1edf7dc refactor: split pa_tools.py into tools/pa submodules
-8e8bf0b chore: auto-update session context
-e83d412 refactor: split tools/entry_tools.py into tools/entry/ submodules
-1c4f349 feat: NIFTY VRP bypass on vol gate + EWMA RV for Hydrogen
-4b39953 fix: PROTON+ nucleus margin check read HYDROGEN's ceiling, not its own
+f1f7df0 feat: equity minute backfill, dual token refresh, enricher buffer updates
+c17b25f docs: populate comprehensive architectural truth and clean up stubs
+b2d329a docs: standardize architecture, roadmaps, and documentation
+c3414ab fix(atom): live order-result attribute names in legacy_elements_for_atom.py
+ce23fca chore: migrate elements package to sibling repo and fix specs
 ```
+
+## Nov17 live enricher recovery
+- Root-owned0644 NIFTY/SENSEX heartbeat files blocked service user trading_ceo. Ownership repaired; automatic systemd retries recovered without manual restart. Restarts stable at185/182.
+- Missing option timestamp index caused full-table sorting per replayed bar. Added idx_option_prices_timestamp on both live capture DBs and both paths of config/sqlite_schema.py initializer. In-memory fresh/existing/idempotent schema and query equivalence/plan checks pass.
+- Both enriched streams reached10:00 with non-null VWAP; scout10:01:17 picked up current spot25369.65. No arming/strategy changes or manually submitted orders. Raw capture preserved; historical completeness/VWAP provenance remains Jarvis P1-03.
+- Audit: ../jarvis/analysis/enricher_recovery_20261117/verification.json. No MCX ownership changes (work deferred after15:30).

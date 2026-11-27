@@ -34,6 +34,17 @@ LOG_PATH = Path("/home/trading_ceo/projects/antariksh/logs/permission_guard.json
 # of dead market data before anyone noticed). Recurred 2026-08-05/06 the same
 # way. Not under REPOS (lives in python-trader/, a different tree) so needs
 # its own explicit check.
+# Jarvis mobile-control runtime config (2026-11-24: jarvis-api runs as root,
+# so every mobile toggle/param write via os.replace() resets these to
+# root:root 644 unless the writer explicitly re-chowns - which it now does,
+# but this is the deterministic backstop in case that drifts again).
+JARVIS_CONFIG_FILES = [
+    (Path("/home/trading_ceo/projects/jarvis/exit_rule_flags.json"), 0o664),
+    (Path("/home/trading_ceo/projects/jarvis/entry_rule_flags.json"), 0o664),
+    (Path("/home/trading_ceo/projects/jarvis/order_mgmt_flags.json"), 0o664),
+    (Path("/home/trading_ceo/projects/jarvis/live_risk_config.json"), 0o664),
+]
+
 BROKER_AUTH_FILES = [
     (Path("/home/trading_ceo/projects/python-trader/Shoonya_oAuthAPI-py/GetAuthcode.py"), 0o750),
     (Path("/home/trading_ceo/projects/python-trader/Shoonya_oAuthAPI-py/cred.yml"), 0o660),
@@ -42,17 +53,25 @@ BROKER_AUTH_FILES = [
 TRADING_CEO_GID = grp.getgrnam("trading_ceo").gr_gid
 TRADING_CEO_UID = pwd.getpwnam("trading_ceo").pw_uid
 
-EXCLUDE_DIRS = {"logs", "data", ".git", "__pycache__", "graphify-out", ".venv"}
+EXCLUDE_DIRS = {"logs", "data", ".git", "__pycache__", "graphify-out", ".venv",
+                 "node_modules", "venv", "site-packages", "dist", "build"}
 
 
-def _iter_source_files(repo: Path):
+CONFIG_SUFFIXES = (".json", ".yml", ".yaml", ".ini", ".cfg", ".toml")
+
+
+def _iter_files(repo: Path, suffixes: tuple[str, ...]):
     for p in repo.rglob("*"):
-        if p.suffix not in (".py", ".sh"):
+        if p.suffix not in suffixes:
             continue
         if any(part in EXCLUDE_DIRS for part in p.relative_to(repo).parts[:-1]):
             continue
         if p.is_file():
             yield p
+
+
+def _iter_source_files(repo: Path):
+    return _iter_files(repo, (".py", ".sh"))
 
 
 def check_source_perms() -> list[dict]:
@@ -106,11 +125,55 @@ def check_source_perms() -> list[dict]:
     return fixes
 
 
-def check_broker_auth_perms() -> list[dict]:
-    """Shoonya daily-auth files must stay group trading_ceo + mode matching
-    BROKER_AUTH_FILES — see module docstring re: 2026-07-25/2026-08-05 outages."""
+def check_config_perms() -> list[dict]:
+    """Config files (.json/.yml/.yaml/.ini/.cfg/.toml) project-wide: only two
+    SAFE invariants, not one fixed mode like source files - many configs
+    legitimately need group-write (journals/caches several daemons update),
+    so this strips world-readable and fixes wrong group only, leaving
+    existing owner/group read-write bits untouched. 2026-11-24: explicit
+    allowlists (BROKER_AUTH_FILES, JARVIS_CONFIG_FILES) catch the handful of
+    configs that need an exact mode; this is the broader, low-risk backstop."""
+    explicit_paths = {p.resolve() for p, _ in BROKER_AUTH_FILES + JARVIS_CONFIG_FILES}
     fixes = []
-    for f, target_mode in BROKER_AUTH_FILES:
+    for repo in REPOS:
+        if not repo.exists():
+            continue
+        for f in _iter_files(repo, CONFIG_SUFFIXES):
+            if f.resolve() in explicit_paths:
+                continue  # governed by its own exact-mode check below, not this generic one
+            st = f.stat()
+            mode = stat.S_IMODE(st.st_mode)
+            world_readable = bool(mode & 0o004)
+            wrong_group = st.st_gid != TRADING_CEO_GID
+            if not (world_readable or wrong_group):
+                continue
+
+            before = oct(mode)
+            target_mode = mode & ~0o007  # strip "other" bits only, keep owner/group as-is
+            try:
+                if wrong_group:
+                    os.chown(f, -1, TRADING_CEO_GID)
+                if world_readable:
+                    os.chmod(f, target_mode)
+            except PermissionError as e:
+                fixes.append({"file": str(f), "issue": ["unfixable_not_owned"], "error": str(e)})
+                continue
+            fixes.append(
+                {
+                    "file": str(f),
+                    "issue": [k for k, v in {"world_readable": world_readable, "wrong_group": wrong_group}.items() if v],
+                    "mode_before": before,
+                    "mode_after": oct(target_mode),
+                }
+            )
+    return fixes
+
+
+def check_fixed_file_perms(file_list: list[tuple[Path, int]]) -> list[dict]:
+    """Shared checker for an explicit (path, target_mode) list - group must
+    be trading_ceo, mode must match exactly."""
+    fixes = []
+    for f, target_mode in file_list:
         if not f.exists():
             continue
         st = f.stat()
@@ -175,7 +238,13 @@ def refresh_validator_feed() -> int:
 
 
 def main() -> int:
-    fixes = check_source_perms() + check_heartbeat_ownership() + check_broker_auth_perms()
+    fixes = (
+        check_source_perms()
+        + check_config_perms()
+        + check_heartbeat_ownership()
+        + check_fixed_file_perms(BROKER_AUTH_FILES)
+        + check_fixed_file_perms(JARVIS_CONFIG_FILES)
+    )
     linked = refresh_validator_feed()
     event = {"ts": datetime.now().isoformat(), "fixes": fixes, "count": len(fixes), "feed_files_linked": linked}
 

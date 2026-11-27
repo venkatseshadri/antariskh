@@ -1,7 +1,7 @@
-# SESSION CONTEXT — Updated 2026-11-17 10:00
+# SESSION CONTEXT — Updated 2026-11-24 10:23
 
 Project: Antariksh — CrewAI options trading desk (NIFTY Iron Butterfly)
-Branch: `feat/ouroboros-lld-gap` | Live data: VIX=15.01, NIFTY=25338.35, Regime=SIDEWAYS
+Branch: `feat/ouroboros-lld-gap` | Live data: VIX=17.77, NIFTY=25927.5, Regime=TRENDING_BULL
 
 ## Locations
 ```
@@ -12,10 +12,10 @@ Branch: `feat/ouroboros-lld-gap` | Live data: VIX=15.01, NIFTY=25338.35, Regime=
 GitHub: `github.com/venkatseshadri/antariskh`
 
 ## Last Built
-Repaired NIFTY/SENSEX enricher heartbeat ownership and added latest-option timestamp index; monitoring recovery
+Re-enabled permission_guard.py cron (dark since 2026-10-28); extended with JARVIS_CONFIG_FILES explicit allowlist + new check_config_perms() generic safe-invariant sweep for all .json/.yml/.yaml/.ini/.cfg/.toml under projects/ (strips world-read, fixes group, leaves owner/group bits untouched); fixed a flapping conflict between the generic and explicit checks; excluded node_modules/venv/site-packages/dist/build; rescheduled under root's crontab (*/5 9-15 * * 1-5) for full chown/chmod privilege
 
 ## Priority Queue
-Verify fresh NIFTY/SENSEX enrichment, VWAP and Jarvis consumers; retain Jarvis P0 queue
+monitor first live cron ticks during market hours for false positives/unexpected fixes in quark/nifty-penny-sim scope
 
 ## What's Where (read on demand)
   `trading_desk.py` (231 lines)
@@ -37,15 +37,9 @@ python3 -c "import os; os.environ.pop('ANTARIKSH_MOCK_MODE',''); from trading_de
 
 ## Recent Commits
 ```
+a3a42ab fix: restore enricher recovery and index latest option snapshots
 f1f7df0 feat: equity minute backfill, dual token refresh, enricher buffer updates
 c17b25f docs: populate comprehensive architectural truth and clean up stubs
 b2d329a docs: standardize architecture, roadmaps, and documentation
 c3414ab fix(atom): live order-result attribute names in legacy_elements_for_atom.py
-ce23fca chore: migrate elements package to sibling repo and fix specs
 ```
-
-## Nov17 live enricher recovery
-- Root-owned0644 NIFTY/SENSEX heartbeat files blocked service user trading_ceo. Ownership repaired; automatic systemd retries recovered without manual restart. Restarts stable at185/182.
-- Missing option timestamp index caused full-table sorting per replayed bar. Added idx_option_prices_timestamp on both live capture DBs and both paths of config/sqlite_schema.py initializer. In-memory fresh/existing/idempotent schema and query equivalence/plan checks pass.
-- Both enriched streams reached10:00 with non-null VWAP; scout10:01:17 picked up current spot25369.65. No arming/strategy changes or manually submitted orders. Raw capture preserved; historical completeness/VWAP provenance remains Jarvis P1-03.
-- Audit: ../jarvis/analysis/enricher_recovery_20261117/verification.json. No MCX ownership changes (work deferred after15:30).

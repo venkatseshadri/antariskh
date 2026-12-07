@@ -290,6 +290,51 @@ def bucket_minute(instrument: str, tick: dict) -> dict | None:
     return completed
 
 
+# ── Order-flow RECORDING (owner 2026-12-07) ───────────────────────────────────
+# Futures only: split each minute's volume into buyer- / seller-initiated by the tick rule
+# (price up = buy, down = sell, unchanged = same side as the last move; no move seen yet = unk).
+# Written to data/live/<NAME>_orderflow.log; nothing reads it yet (CVD study later).
+# ponytail: broker ticks are bundled snapshots (~1-4/s), so ~15-25% of volume lands on the
+# wrong side - only use it summed over 1-3 min. Like the 1-min bars, a minute is written when
+# the next minute's first tick arrives (the session's last minute is not written).
+_flow = {}  # instrument -> state
+
+
+def flow_tick(instrument: str, minute: str, lp: float, cum) -> dict | None:
+    """Fold one futures tick (minute 'YYYY-MM-DDTHH:MM', lp, cumulative day volume or None).
+    Returns the finished minute {minute, buy, sell, unk, ticks} when a new minute starts, else None."""
+    st = _flow.get(instrument)
+    if st is None:
+        st = _flow[instrument] = {"minute": minute, "buy": 0.0, "sell": 0.0, "unk": 0.0, "ticks": 0,
+                                  "last_lp": None, "last_cum": None, "side": None}
+    done = None
+    if minute != st["minute"]:
+        done = {k: st[k] for k in ("minute", "buy", "sell", "unk", "ticks")}
+        st.update(minute=minute, buy=0.0, sell=0.0, unk=0.0, ticks=0)
+    if lp and lp > 0:
+        if st["last_lp"] is not None and lp != st["last_lp"]:
+            st["side"] = "buy" if lp > st["last_lp"] else "sell"
+        st["last_lp"] = lp
+    if cum is not None:
+        cum = float(cum)
+        if st["last_cum"] is not None and cum > st["last_cum"]:
+            st[st["side"] or "unk"] += cum - st["last_cum"]
+        st["last_cum"] = cum
+    st["ticks"] += 1
+    return done
+
+
+_flow_logs = {}
+
+
+def _write_orderflow(instrument: str, rec: dict):
+    """Append 'minute|instrument|buy|sell|unk|ticks' to data/live/<instrument>_orderflow.log."""
+    f = _flow_logs.get(instrument)
+    if f is None:
+        f = _flow_logs[instrument] = open(LIVE_DIR / f"{instrument}_orderflow.log", "a", buffering=1)
+    f.write(f"{rec['minute']}:00|{instrument}|{rec['buy']:.0f}|{rec['sell']:.0f}|{rec['unk']:.0f}|{rec['ticks']}\n")
+
+
 _INSTRUMENT_CONTRACT = {}
 _INSTRUMENT_EXPIRIES = {}
 
@@ -1282,6 +1327,14 @@ def main():
             return
 
         bar = normalize(msg, instrument)
+
+        if instrument.endswith("-FUT"):  # order-flow recording; must never break the feed
+            try:
+                rec = flow_tick(instrument, bar["timestamp"][:16], bar["close"], bar["cum_volume"])
+                if rec:
+                    _write_orderflow(instrument, rec)
+            except Exception as exc:
+                log.warning(f"orderflow record failed for {instrument}: {exc}")
 
         # Aggregate ticks into 1-min OHLCV bars here; push only completed bars
         # (≈1/min) instead of every tick. Consumer persists them as-is.
